@@ -29,7 +29,7 @@ const (
 	markedTab
 )
 
-var tuiTabs = [...]string{"Overview", "Browse", "Files", "Cleanup", "Growth", "APFS", "Find", "Coverage", "Marked"}
+var tuiTabs = [...]string{"Overview", "Browse", "Files", "Cleanup", "Growth", "APFS", "Find", "Coverage", "Pending Deletion"}
 var tuiSorts = []string{"Private", "Allocated", "Logical"}
 
 type tuiRow struct {
@@ -264,6 +264,9 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
+	if msg.Code == tea.KeyLeft || msg.Code == tea.KeyRight {
+		return nil
+	}
 	key := msg.String()
 	if key == "ctrl+c" {
 		if m.cancelRemoval != nil {
@@ -377,11 +380,11 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 			m.days = 7 - m.days
 			m.rebuild()
 		}
-	case "left", "backspace":
+	case "backspace":
 		if m.tab == browseTab && m.path != m.root {
 			return m.openFolder(filepath.Dir(m.path), m.path)
 		}
-	case "enter", "right", "p":
+	case "enter", "p":
 		if row, ok := m.selected(); ok {
 			if m.tab == overviewTab && key != "p" {
 				m.openTab(findTab)
@@ -524,7 +527,7 @@ func (m *tuiModel) rebuild() {
 	query := strings.ToLower(m.filter)
 	terms := strings.Fields(query)
 	appendItem := func(it item, name string, dir bool) {
-		if coversPath(m.removed, localRemovalPath(it.Path)) {
+		if coveringPath(m.removed, localRemovalPath(it.Path)) != "" {
 			return
 		}
 		advice := actionAdvice[it.Action]

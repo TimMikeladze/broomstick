@@ -41,12 +41,35 @@ func press(m *tuiModel, code rune, value string) tea.Cmd {
 	return cmd
 }
 
+func TestTUIIgnoresHorizontalArrows(t *testing.T) {
+	root, folder := "/example", "/example/dev"
+	m := newTUI(context.Background(), root, "", t.TempDir())
+	m.Update(tuiLoaded{report: &scanReport{Root: root, Dirs: []item{{Path: folder}}}})
+	m.direct[root], m.direct[folder] = nil, nil
+	press(m, '2', "2")
+	m.status = "1 marked"
+	if cmd := press(m, tea.KeyRight, ""); cmd != nil || m.path != root || m.status != "1 marked" {
+		t.Errorf("Right acted on Browse: path %q, status %q", m.path, m.status)
+	}
+	press(m, tea.KeyEnter, "")
+	if m.path != folder {
+		t.Fatalf("Enter opened %q, want %q", m.path, folder)
+	}
+	if cmd := press(m, tea.KeyLeft, ""); cmd != nil || m.path != folder {
+		t.Errorf("Left acted on Browse: path %q", m.path)
+	}
+	press(m, tea.KeyBackspace, "")
+	if m.path != root {
+		t.Fatalf("Backspace opened %q, want %q", m.path, root)
+	}
+}
+
 func TestTUITabOrderMatchesShortcuts(t *testing.T) {
 	m := newTUI(context.Background(), "/example", "", t.TempDir())
 	m.Update(tuiLoaded{report: &scanReport{Root: "/example"}})
-	m.Update(tea.WindowSizeMsg{Width: 100, Height: 25})
-	if got := ansi.Strip(m.navigation()); !strings.Contains(got,
-		"1 Overview  2 Browse  3 Files  4 Cleanup  5 Growth  6 APFS  7 Find  8 Coverage  9 Marked") {
+	m.Update(tea.WindowSizeMsg{Width: 132, Height: 25})
+	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got,
+		"1 Overview  2 Browse  3 Files  4 Cleanup  5 Growth  6 APFS  7 Find  8 Coverage  9 Pending Deletion (0)") {
 		t.Fatalf("tab order: %q", got)
 	}
 	for i, tab := range []tuiTab{overviewTab, browseTab, filesTab, cleanupTab, growthTab, apfsTab, findTab, coverageTab, markedTab} {
@@ -59,7 +82,7 @@ func TestTUITabOrderMatchesShortcuts(t *testing.T) {
 	}
 	press(m, tea.KeyTab, "")
 	if m.tab != overviewTab {
-		t.Fatalf("Tab after Marked opened %s", tuiTabs[m.tab])
+		t.Fatalf("Tab after Pending Deletion opened %s", tuiTabs[m.tab])
 	}
 }
 
@@ -188,6 +211,53 @@ func TestPartialRowExplainsReadFailure(t *testing.T) {
 	}
 }
 
+func TestTUIMarkIndicatorsAndPendingCount(t *testing.T) {
+	home, err := canonicalDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(home, "bundle")
+	child := filepath.Join(folder, "archive")
+	keep := filepath.Join(home, "keep")
+	writeTestFile(t, child, 1)
+	writeTestFile(t, keep, 1)
+	m := newTUI(context.Background(), home, "", t.TempDir())
+	m.Update(tuiLoaded{report: &scanReport{Root: home, Home: home,
+		Dirs: []item{{Path: folder}}, Files: []item{{Path: child}, {Path: keep}},
+	}})
+	m.Update(tea.WindowSizeMsg{Width: 132, Height: 25})
+
+	press(m, '2', "2")
+	finishTUICommand(m, press(m, tea.KeySpace, " "))
+	if got := ansi.Strip(m.render()); !strings.Contains(got, "[x] bundle/") ||
+		!strings.Contains(strings.Split(got, "\n")[1], "9 Pending Deletion (1)") {
+		t.Errorf("marked folder or tab count missing:\n%s", got)
+	}
+
+	m.Update(tea.WindowSizeMsg{Width: 42, Height: 11})
+	press(m, '3', "3")
+	if got := ansi.Strip(m.render()); !strings.Contains(got, "[~] ~/bundle/archive") ||
+		!strings.Contains(got, "[ ] ~/keep") || !strings.Contains(got, "9 Pending Deletion (1)") {
+		t.Errorf("compact Files lost mark states or the count:\n%s", got)
+	}
+	if cmd := press(m, tea.KeySpace, ""); cmd != nil || !strings.Contains(m.status, "~/bundle") {
+		t.Errorf("attempt to unmark a covered file did not name its marked folder: %q", m.status)
+	}
+
+	press(m, '9', "9")
+	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got, "9 Pending Deletion (1)") {
+		t.Errorf("compact Pending Deletion tab hid the count: %q", got)
+	}
+	press(m, tea.KeySpace, "")
+	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got, "9 Pending Deletion (0)") {
+		t.Errorf("tab count did not update after unmarking: %q", got)
+	}
+	press(m, '3', "3")
+	if got := ansi.Strip(m.render()); !strings.Contains(got, "[ ] ~/bundle/archive") {
+		t.Errorf("unmarking the parent left its child marked:\n%s", got)
+	}
+}
+
 func TestTUIMarksAcrossFilteredViews(t *testing.T) {
 	home, err := canonicalDir(t.TempDir())
 	if err != nil {
@@ -285,6 +355,9 @@ func TestTUIBulkDeleteKeepsFailedMarks(t *testing.T) {
 	}
 	if len(m.rows) != 1 || m.rows[0].item.Path != changed || !strings.Contains(m.rows[0].note, "changed") {
 		t.Fatalf("failed item and its reason were not kept: %+v", m.rows)
+	}
+	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got, "9 Pending Deletion (1)") {
+		t.Fatalf("Pending Deletion should count the remaining mark: %q", got)
 	}
 }
 

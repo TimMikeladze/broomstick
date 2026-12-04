@@ -19,7 +19,7 @@ The first launch scans your Mac's writable Data volume and opens Overview. Later
 
 | Key | Action |
 | --- | --- |
-| `2` | Browse folders. Press Enter to open a folder and Left to go back. |
+| `2` | Browse folders. Press Enter to open a folder and Backspace to go back. |
 | `3` | See the largest files in the scan. |
 | `f` | Search saved paths. |
 | `5` | Compare with an earlier scan. Press `b` to choose a baseline. |
@@ -31,7 +31,7 @@ If you see access errors for folders you need, grant your terminal Full Disk Acc
 
 ## Review cleanup
 
-Press `4` for cleanup candidates last modified at least seven days ago. Press `o` there to include newer items. Select a file or folder in Browse, Files, or Cleanup and press `t` to preview moving it to Finder Trash. Press `y` to confirm or Esc to cancel. For marking several items or previewing permanent deletion, see the [bulk cleanup guide](docs/bulk-cleanup.md).
+Press `4` for cleanup candidates last modified at least seven days ago. Press `o` there to include newer items. Select a file or folder in Browse, Files, or Cleanup and press `t` to preview moving it to Finder Trash. Press `y` to confirm or Esc to cancel. Press Space to mark an item, then `9` to review the Pending Deletion list. See the [bulk cleanup guide](docs/bulk-cleanup.md) for batch actions.
 
 ## Command line
 

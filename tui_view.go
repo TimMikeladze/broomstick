@@ -40,7 +40,8 @@ func (m *tuiModel) render() string {
 		return m.baselineView()
 	}
 
-	lines := m.screenHeader()
+	navigation, compact := m.navigation()
+	lines := m.screenHeader(navigation)
 	var body []string
 	if m.tab == apfsTab {
 		all := m.apfsLines()
@@ -56,11 +57,10 @@ func (m *tuiModel) render() string {
 		lines = append(lines, "")
 	}
 	first, second := m.detail()
-	marked := "9 Marked"
-	if len(m.marked) > 0 {
-		marked += fmt.Sprintf(" (%d)", len(m.marked))
+	keys := "↑↓ move · ? help · q quit"
+	if compact && m.tab != markedTab {
+		keys = "9 " + m.pendingDeletionLabel() + " · ? help · q quit"
 	}
-	keys := "↑↓ move · " + marked + " · ? help · q quit"
 	return strings.Join(append(lines, first, second, m.fit(keys), m.fit(m.contextKeys())), "\n")
 }
 
@@ -71,13 +71,13 @@ func (m *tuiModel) available() int64 {
 	return m.report.Space.Available
 }
 
-func (m *tuiModel) screenHeader() []string {
+func (m *tuiModel) screenHeader(navigation string) []string {
 	header := "Disk Audit"
 	if m.report != nil && !m.report.Started.IsZero() && m.width >= 58 {
 		date := "Scan " + m.report.Started.Local().Format("Jan 2, 2006 15:04")
 		header = padRight(header, m.width-1-ansi.StringWidth(date)) + date
 	}
-	lines := []string{titleStyle.Render(header), m.navigation()}
+	lines := []string{titleStyle.Render(header), navigation}
 	if m.height >= 15 {
 		lines = append(lines, "")
 	}
@@ -115,9 +115,15 @@ func (m *tuiModel) screenHeader() []string {
 	return lines
 }
 
-func (m *tuiModel) navigation() string {
+func (m *tuiModel) pendingDeletionLabel() string {
+	return fmt.Sprintf("%s (%d)", tuiTabs[markedTab], len(m.marked))
+}
+
+func (m *tuiModel) navigation() (string, bool) {
+	names := tuiTabs
+	names[markedTab] = m.pendingDeletionLabel()
 	width := 0
-	for _, name := range tuiTabs {
+	for _, name := range names {
 		width += len(name) + 4
 	}
 	padding := " "
@@ -126,7 +132,7 @@ func (m *tuiModel) navigation() string {
 	}
 	var labels []string
 	length := 0
-	for i, name := range tuiTabs {
+	for i, name := range names {
 		label := fmt.Sprintf(" %d %s%s", i+1, name, padding)
 		length += len(label)
 		if tuiTab(i) == m.tab {
@@ -135,9 +141,10 @@ func (m *tuiModel) navigation() string {
 		labels = append(labels, label)
 	}
 	if length >= m.width {
-		return activeStyle.Render(fmt.Sprintf(" %d %s ", m.tab+1, tuiTabs[m.tab])) + "  Tab next view"
+		label := activeStyle.Render(fmt.Sprintf(" %d %s ", m.tab+1, names[m.tab]))
+		return ansi.Truncate(label+"  Tab next view", m.width-1, "…"), true
 	}
-	return strings.Join(labels, "")
+	return strings.Join(labels, ""), false
 }
 
 func (m *tuiModel) bodyHeight() int {
@@ -202,7 +209,12 @@ func (m *tuiModel) detail() (string, string) {
 	detail := row.note
 	if row.item.Incomplete {
 		detail = m.coverageReason(row.item.Path)
-	} else if detail == "" {
+	} else if detail == "" && m.canMark() {
+		if folder := coveringPath(m.marked, filepath.Dir(localRemovalPath(row.item.Path))); folder != "" {
+			detail = "Marked folder · " + shortPath(folder, m.report.Home)
+		}
+	}
+	if detail == "" && !row.item.Incomplete {
 		detail = row.item.Category
 		if row.item.Modified > 0 {
 			if detail != "" {
@@ -223,7 +235,7 @@ func (m *tuiModel) contextKeys() string {
 	case overviewTab:
 		return "2 browse · 8 coverage · r scan"
 	case browseTab:
-		return mark + "Enter open · ← parent · / filter · s size"
+		return "Enter open · Backspace parent · " + mark + "/ filter · s size"
 	case filesTab:
 		return mark + "t Trash · d delete · p reveal"
 	case cleanupTab:
@@ -290,7 +302,7 @@ func (m *tuiModel) subtitle() string {
 	case coverageTab:
 		return fmt.Sprintf("Coverage · %d issues · %d sampled", m.issueCount(), len(m.report.Problems)) + filter
 	case markedTab:
-		return fmt.Sprintf("Marked for removal · %d", len(m.marked))
+		return "Review marked items"
 	default:
 		return ""
 	}
@@ -458,9 +470,17 @@ func (m *tuiModel) tableRow(row tuiRow, i int) string {
 	}
 	mark := ""
 	if m.canMark() {
-		mark = " "
-		if i >= 0 && coversPath(m.marked, localRemovalPath(row.item.Path)) {
-			mark = "*"
+		mark = "   "
+		if i >= 0 {
+			itemPath := localRemovalPath(row.item.Path)
+			switch markedPath := coveringPath(m.marked, itemPath); markedPath {
+			case "":
+				mark = "[ ]"
+			case itemPath:
+				mark = "[x]"
+			default:
+				mark = "[~]"
+			}
 		}
 	} else if m.tab == markedTab {
 		mark = " "
@@ -512,11 +532,11 @@ var tuiHelp = []string{
 	"3 Files              4 Cleanup",
 	"5 Growth             6 APFS",
 	"7 / f Find           8 / i Coverage",
-	"9                   Review marked items",
+	"9                   Pending Deletion",
 	"Tab / Shift+Tab     Switch views",
 	"↑ ↓ / j k           Move",
 	"PgUp / PgDn         Page",
-	"Enter / ←           Open / parent",
+	"Enter / Backspace   Open / parent",
 	"p                   Reveal in folder",
 	"/                   Filter table",
 	"s                   Change size metric",
@@ -524,6 +544,7 @@ var tuiHelp = []string{
 	"b                   Growth baseline",
 	"o                   Cleanup age",
 	"Space               Mark / unmark item",
+	"[x] marked          [~] in marked folder",
 	"a                   Mark matching rows",
 	"t                   Preview Finder Trash",
 	"d                   Preview deletion",

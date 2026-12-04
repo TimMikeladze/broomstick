@@ -60,17 +60,17 @@ func removalTarget(it item, home string) (tuiRemovalTarget, error) {
 	return tuiRemovalTarget{path: path, info: info, size: it.Size}, err
 }
 
-func coversPath[V any](paths map[string]V, path string) bool {
+func coveringPath[V any](paths map[string]V, path string) string {
 	if len(paths) == 0 {
-		return false
+		return ""
 	}
 	for {
 		if _, ok := paths[path]; ok {
-			return true
+			return path
 		}
 		parent := filepath.Dir(path)
 		if parent == path {
-			return false
+			return ""
 		}
 		path = parent
 	}
@@ -84,9 +84,14 @@ func (m *tuiModel) toggleMark() tea.Cmd {
 	path := localRemovalPath(row.item.Path)
 	if _, marked := m.marked[path]; marked {
 		delete(m.marked, path)
+		m.status = fmt.Sprintf("%d marked", len(m.marked))
 		if m.tab == markedTab {
 			m.rebuild()
 		}
+		return nil
+	}
+	if folder := coveringPath(m.marked, filepath.Dir(path)); folder != "" {
+		m.status = "Marked folder · " + shortPath(folder, m.report.Home)
 		return nil
 	}
 	return m.markRows(m.rows[m.cursor : m.cursor+1])
@@ -95,7 +100,7 @@ func (m *tuiModel) toggleMark() tea.Cmd {
 func (m *tuiModel) markRows(rows []tuiRow) tea.Cmd {
 	var items []item
 	for _, row := range rows {
-		if !coversPath(m.marked, localRemovalPath(row.item.Path)) {
+		if coveringPath(m.marked, localRemovalPath(row.item.Path)) == "" {
 			items = append(items, row.item)
 		}
 	}
@@ -136,7 +141,7 @@ func (m *tuiModel) applyMarks(msg tuiMarked) {
 		m.marked[target.path] = target
 	}
 	for path := range m.marked {
-		if coversPath(m.marked, filepath.Dir(path)) {
+		if coveringPath(m.marked, filepath.Dir(path)) != "" {
 			delete(m.marked, path)
 		}
 	}
@@ -293,7 +298,7 @@ func (m *tuiModel) applyRemovals(msg tuiRemoved) {
 		}
 	}
 	for path := range m.marked {
-		if coversPath(m.removed, path) {
+		if coveringPath(m.removed, path) != "" {
 			delete(m.marked, path)
 		}
 	}
