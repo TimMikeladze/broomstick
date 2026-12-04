@@ -322,6 +322,14 @@ func TestTUIVMStorageCanBeRemovedWhenExplicitlySelected(t *testing.T) {
 		t.Fatalf("bulk marking should queue only the ordinary file: %+v", m.marked)
 	}
 
+	if cmd := press(m, 't', "t"); cmd != nil || m.pendingRemoval != nil {
+		t.Error("the old Trash shortcut started a removal")
+		press(m, tea.KeyEscape, "")
+	}
+	finishTUICommand(m, press(m, 'd', "d"))
+	if _, marked := m.marked[disk]; m.tab != markedTab || !marked || len(m.marked) != 2 || m.pendingRemoval != nil {
+		t.Fatalf("d should queue the disk and open Pending Deletion: tab %s, marks %+v", tuiTabs[m.tab], m.marked)
+	}
 	press(m, 'd', "d")
 	if got := m.render(); !strings.Contains(got, "Permanently delete") ||
 		!strings.Contains(got, disk) || !strings.Contains(got, "VM or container data") {
@@ -332,6 +340,8 @@ func TestTUIVMStorageCanBeRemovedWhenExplicitlySelected(t *testing.T) {
 	}
 	press(m, tea.KeyEscape, "")
 
+	press(m, tea.KeySpace, " ")
+	press(m, '3', "3")
 	finishTUICommand(m, press(m, 'p', "p"))
 	finishTUICommand(m, press(m, 'a', "a"))
 	if _, ok := m.marked[disk]; ok {
@@ -344,12 +354,10 @@ func TestTUIVMStorageCanBeRemovedWhenExplicitlySelected(t *testing.T) {
 
 	press(m, '9', "9")
 	m.Update(tea.WindowSizeMsg{Width: 42, Height: 11})
-	press(m, 't', "t")
-	if got := m.render(); !strings.Contains(got, "2 marked items") || !strings.Contains(got, "VM or container data") {
-		t.Errorf("compact batch Trash preview lost the VM warning:\n%s", got)
-	}
-	press(m, tea.KeyEscape, "")
 	press(m, 'd', "d")
+	if got := m.render(); !strings.Contains(got, "2 marked items") || !strings.Contains(got, "VM or container data") {
+		t.Errorf("compact deletion preview lost the VM warning:\n%s", got)
+	}
 	for _, r := range "delete" {
 		press(m, r, string(r))
 	}
@@ -368,27 +376,36 @@ func TestTUIBulkDeleteKeepsFailedMarks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, changed, last := filepath.Join(home, "a"), filepath.Join(home, "b"), filepath.Join(home, "c")
-	for _, path := range []string{first, changed, last} {
+	first := filepath.Join(home, "remove-a")
+	changed := filepath.Join(home, "remove-b")
+	last := filepath.Join(home, "remove-c")
+	keep := filepath.Join(home, "keep")
+	for _, path := range []string{first, changed, last, keep} {
 		writeTestFile(t, path, 1)
 	}
 	m := newTUI(context.Background(), home, "", t.TempDir())
 	report := &scanReport{
 		Root: home, Home: home, Depth: 2,
 		Total: bytesUsed{Allocated: 1 << 40},
-		Files: []item{{Path: first}, {Path: changed}, {Path: last}},
+		Files: []item{{Path: first}, {Path: changed}, {Path: last}, {Path: keep}},
 	}
 	m.Update(tuiLoaded{report: report})
 	m.Update(tea.WindowSizeMsg{Width: 132, Height: 25})
 	press(m, '3', "3")
 	finishTUICommand(m, press(m, 'a', "a"))
 	press(m, '9', "9")
-	press(m, 't', "t")
-	if got := m.render(); !strings.Contains(got, "Finder Trash") || !strings.Contains(got, last) {
-		t.Fatalf("Trash did not preview the full batch: %s", got)
+	press(m, '/', "/")
+	m.Update(tea.PasteMsg{Content: "~/REMOVE-"})
+	press(m, tea.KeyEnter, "")
+	if got := ansi.Strip(m.render()); !strings.Contains(got, "9 Pending Deletion (4)") ||
+		!strings.Contains(got, "3 of 4 marked") || strings.Contains(got, "~/keep") {
+		t.Errorf("pending filter did not narrow the list while preserving the total:\n%s", got)
 	}
-	press(m, tea.KeyEscape, "")
 	press(m, 'd', "d")
+	if got := m.render(); !strings.Contains(got, "Permanently delete 3 marked items") ||
+		!strings.Contains(got, last) || strings.Contains(got, keep) {
+		t.Errorf("deletion should preview only the matching items:\n%s", got)
+	}
 	if _, err := os.Stat(first); err != nil {
 		t.Fatalf("preview changed the filesystem: %v", err)
 	}
@@ -412,7 +429,7 @@ func TestTUIBulkDeleteKeepsFailedMarks(t *testing.T) {
 			t.Fatalf("%s still present: %v", path, err)
 		}
 	}
-	for _, path := range []string{changed, changed + "-original"} {
+	for _, path := range []string{changed, changed + "-original", keep} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatal(err)
 		}
@@ -420,8 +437,8 @@ func TestTUIBulkDeleteKeepsFailedMarks(t *testing.T) {
 	if len(m.rows) != 1 || m.rows[0].item.Path != changed || !strings.Contains(m.rows[0].note, "changed") {
 		t.Fatalf("failed item and its reason were not kept: %+v", m.rows)
 	}
-	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got, "9 Pending Deletion (1)") {
-		t.Fatalf("Pending Deletion should count the remaining mark: %q", got)
+	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got, "9 Pending Deletion (2)") {
+		t.Fatalf("Pending Deletion should count the failed and filtered-out marks: %q", got)
 	}
 	if refresh == nil {
 		t.Fatal("successful removals did not schedule a fresh scan")
@@ -433,6 +450,10 @@ func TestTUIBulkDeleteKeepsFailedMarks(t *testing.T) {
 	if m.tab != markedTab || len(m.rows) != 1 || m.rows[0].item.Path != changed ||
 		!strings.Contains(m.status, "Deleted 2 · 1 failed") {
 		t.Fatalf("rescan lost the failed mark or removal status: %q, %+v", m.status, m.rows)
+	}
+	press(m, tea.KeyEscape, "")
+	if _, ok := m.marked[keep]; !ok || len(m.rows) != 2 {
+		t.Fatalf("clearing the filter should reveal the remaining queued item: %+v", m.rows)
 	}
 }
 

@@ -16,7 +16,7 @@ import (
 const (
 	dataRoot      = "/System/Volumes/Data"
 	schemaVersion = 1
-	rulesVersion  = 2
+	rulesVersion  = 3
 )
 
 type bytesUsed struct {

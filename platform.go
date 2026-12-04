@@ -1,7 +1,6 @@
 package main
 
 /*
-#cgo LDFLAGS: -framework Foundation
 #include <errno.h>
 #include <fcntl.h>
 #include <removefile.h>
@@ -74,8 +73,6 @@ static int rename_entry(int from_fd, const char *from, int to_fd, const char *to
 }
 
 int remove_tree(int fd, const char *name, removefile_state_t state);
-char *move_to_trash(const char *path, char **error_text);
-int confirm_terminal(int fd);
 */
 import "C"
 
@@ -84,7 +81,6 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -341,24 +337,8 @@ func fsSpace(path string) (space, error) {
 	}, nil
 }
 
-func moveToTrash(path string) (string, error) {
-	input := C.CString(path)
-	defer C.free(unsafe.Pointer(input))
-	var failure *C.char
-	result := C.move_to_trash(input, &failure)
-	if failure != nil {
-		defer C.free(unsafe.Pointer(failure))
-		return "", errors.New(C.GoString(failure))
-	}
-	if result == nil {
-		return "", fmt.Errorf("Trash returned no destination")
-	}
-	defer C.free(unsafe.Pointer(result))
-	return C.GoString(result), nil
-}
-
 func terminal(file *os.File) bool {
-	return C.confirm_terminal(C.int(file.Fd())) != 0
+	return C.isatty(C.int(file.Fd())) != 0
 }
 
 func filesystemMount(path string) (string, error) {

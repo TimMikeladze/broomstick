@@ -13,7 +13,7 @@ func deleteConfirmed(ctx context.Context, path, home string, confirmed os.FileIn
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	path, identity, err := trashTarget(path, home)
+	path, identity, err := deletionTarget(path, home)
 	if err != nil {
 		return err
 	}

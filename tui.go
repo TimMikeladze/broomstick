@@ -413,7 +413,7 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 			m.reveal(row.item.Path)
 		}
 	case "/":
-		m.filtering = m.tab >= browseTab && m.tab <= growthTab || m.tab == findTab || m.tab == coverageTab
+		m.filtering = m.tab >= browseTab && m.tab <= growthTab || m.tab == findTab || m.tab == coverageTab || m.tab == markedTab
 	case "esc":
 		m.findCategory = ""
 		m.setFilter("")
@@ -441,13 +441,17 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 				return m.openFolder(filepath.Dir(row.item.Path), row.item.Path)
 			}
 		}
-	case "t", "d":
-		m.confirmSelection(key == "d")
+	case "d":
+		if m.tab == markedTab {
+			m.confirmDeletion()
+		} else if m.canMark() {
+			return m.markSelected(markAndReview)
+		}
 	case " ", "space":
-		return m.toggleMark()
+		return m.markSelected(markOne)
 	case "a":
 		if m.canMark() {
-			return m.markRows(m.rows, false)
+			return m.markRows(m.rows, markAll)
 		}
 	}
 	m.clamp()
@@ -648,7 +652,7 @@ func (m *tuiModel) rebuild() {
 			}
 		}
 	case markedTab:
-		m.rows = m.markedRows()
+		m.rows = m.markedRows(terms)
 	}
 	if m.tab <= cleanupTab || m.tab == findTab {
 		sortBy := m.sort

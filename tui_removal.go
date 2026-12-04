@@ -21,28 +21,36 @@ type tuiRemovalTarget struct {
 }
 
 type tuiRemoval struct {
-	targets          []tuiRemovalTarget
-	permanent, batch bool
-	typed            string
-	lines            []string
-	offset           int
+	targets []tuiRemovalTarget
+	typed   string
+	lines   []string
+	offset  int
 }
+
+type tuiMarkMode uint8
+
+const (
+	markAll tuiMarkMode = iota
+	markOne
+	markAndReview
+)
 
 type tuiMarked struct {
 	targets []tuiRemovalTarget
 	skipped int
 	first   error
+	review  bool
 }
 
 type tuiRemovalResult struct {
-	path, destination string
-	err               error
+	path string
+	err  error
 }
 
 type tuiRemoved struct {
-	results                   []tuiRemovalResult
-	available                 *int64
-	permanent, batch, stopped bool
+	results   []tuiRemovalResult
+	available *int64
+	stopped   bool
 }
 
 func (m *tuiModel) canMark() bool {
@@ -61,7 +69,7 @@ func removalTarget(it item, home string, explicit bool) (tuiRemovalTarget, error
 	if it.Incomplete {
 		return tuiRemovalTarget{}, errors.New("this item has partial coverage")
 	}
-	path, info, err := trashTarget(it.Path, home)
+	path, info, err := deletionTarget(it.Path, home)
 	return tuiRemovalTarget{path: path, info: info, size: it.Size, vmStorage: it.Action == "vm-storage"}, err
 }
 
@@ -81,28 +89,30 @@ func coveringPath[V any](paths map[string]V, path string) string {
 	}
 }
 
-func (m *tuiModel) toggleMark() tea.Cmd {
+func (m *tuiModel) markSelected(mode tuiMarkMode) tea.Cmd {
 	row, ok := m.selected()
 	if !ok || !m.canMark() && m.tab != markedTab {
 		return nil
 	}
 	path := localRemovalPath(row.item.Path)
-	if _, marked := m.marked[path]; marked {
+	switch markedPath := coveringPath(m.marked, path); {
+	case markedPath == "":
+		return m.markRows(m.rows[m.cursor:m.cursor+1], mode)
+	case mode == markAndReview:
+		m.reviewMarked(markedPath)
+	case markedPath == path:
 		delete(m.marked, path)
 		m.status = fmt.Sprintf("%d marked", len(m.marked))
 		if m.tab == markedTab {
 			m.rebuild()
 		}
-		return nil
+	default:
+		m.status = "Marked folder · " + shortPath(markedPath, m.report.Home)
 	}
-	if folder := coveringPath(m.marked, filepath.Dir(path)); folder != "" {
-		m.status = "Marked folder · " + shortPath(folder, m.report.Home)
-		return nil
-	}
-	return m.markRows(m.rows[m.cursor:m.cursor+1], true)
+	return nil
 }
 
-func (m *tuiModel) markRows(rows []tuiRow, explicit bool) tea.Cmd {
+func (m *tuiModel) markRows(rows []tuiRow, mode tuiMarkMode) tea.Cmd {
 	var items []item
 	for _, row := range rows {
 		if coveringPath(m.marked, localRemovalPath(row.item.Path)) == "" {
@@ -118,12 +128,12 @@ func (m *tuiModel) markRows(rows []tuiRow, explicit bool) tea.Cmd {
 	m.loading = "Checking paths to mark"
 	ctx, home := m.ctx, m.report.Home
 	return func() tea.Msg {
-		var result tuiMarked
+		result := tuiMarked{review: mode == markAndReview}
 		for _, it := range items {
 			if ctx.Err() != nil {
 				break
 			}
-			target, err := removalTarget(it, home, explicit)
+			target, err := removalTarget(it, home, mode != markAll)
 			if err != nil {
 				result.skipped++
 				if result.first == nil {
@@ -157,51 +167,48 @@ func (m *tuiModel) applyMarks(msg tuiMarked) {
 			m.status += " · " + msg.first.Error()
 		}
 	}
+	if msg.review && len(msg.targets) != 0 {
+		m.reviewMarked(msg.targets[0].path)
+	}
 }
 
-func (m *tuiModel) markedRows() []tuiRow {
+func (m *tuiModel) reviewMarked(path string) {
+	m.openTab(markedTab)
+	m.reveal(path)
+}
+
+func (m *tuiModel) markedRows(terms []string) []tuiRow {
 	rows := m.rows
 	for _, path := range slices.Sorted(maps.Keys(m.marked)) {
+		name := shortPath(path, m.report.Home)
+		if len(terms) != 0 && !matchesTerms(name+" "+path, terms) {
+			continue
+		}
 		target := m.marked[path]
 		rows = append(rows, tuiRow{
 			item: item{Path: path, Size: target.size},
-			name: shortPath(path, m.report.Home), note: target.failure,
+			name: name, note: target.failure,
 		})
 	}
 	return rows
 }
 
-func (m *tuiModel) confirmSelection(permanent bool) {
-	if m.report == nil {
+func (m *tuiModel) confirmDeletion() {
+	if len(m.rows) == 0 {
 		return
 	}
-	pending := &tuiRemoval{permanent: permanent, batch: m.tab == markedTab}
-	if pending.batch {
-		for _, row := range m.rows {
-			pending.targets = append(pending.targets, m.marked[row.item.Path])
-		}
-	} else if m.tab >= browseTab && m.tab <= cleanupTab {
-		row, ok := m.selected()
-		if !ok {
-			return
-		}
-		target, err := removalTarget(row.item, m.report.Home, true)
-		if err != nil {
-			m.status = err.Error()
-			return
-		}
-		pending.targets = []tuiRemovalTarget{target}
+	pending := &tuiRemoval{targets: make([]tuiRemovalTarget, 0, len(m.rows))}
+	for _, row := range m.rows {
+		pending.targets = append(pending.targets, m.marked[row.item.Path])
 	}
-	if len(pending.targets) != 0 {
-		m.pendingRemoval = pending
-		m.layoutRemoval()
-	}
+	m.pendingRemoval = pending
+	m.layoutRemoval()
 }
 
 func (m *tuiModel) removalKey(msg tea.KeyPressMsg) tea.Cmd {
 	pending := m.pendingRemoval
 	key := msg.String()
-	if key == "esc" || !pending.permanent && key == "n" {
+	if key == "esc" {
 		m.pendingRemoval = nil
 		return nil
 	}
@@ -211,36 +218,29 @@ func (m *tuiModel) removalKey(msg tea.KeyPressMsg) tea.Cmd {
 		pending.offset = max(0, min(pending.offset, last))
 		return nil
 	}
-	if pending.permanent {
-		switch key {
-		case "backspace":
-			runes := []rune(pending.typed)
-			pending.typed = string(runes[:max(0, len(runes)-1)])
-			return nil
-		case "enter":
-			if pending.typed != "delete" {
-				return nil
-			}
-		default:
-			if len(pending.typed)+len(msg.Text) <= len("delete") {
-				pending.typed += msg.Text
-			}
+	switch key {
+	case "backspace":
+		runes := []rune(pending.typed)
+		pending.typed = string(runes[:max(0, len(runes)-1)])
+		return nil
+	case "enter":
+		if pending.typed != "delete" {
 			return nil
 		}
-	} else if key != "y" {
+	default:
+		if len(pending.typed)+len(msg.Text) <= len("delete") {
+			pending.typed += msg.Text
+		}
 		return nil
 	}
-	if m.width < 42 || m.height < 11 || !pending.batch && len(pending.lines) > page {
+	if m.width < 42 || m.height < 11 {
 		return nil
 	}
 	m.pendingRemoval = nil
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.cancelRemoval = cancel
-	m.loading = "Moving to Trash"
-	if pending.permanent {
-		m.loading = "Deleting"
-	}
-	if pending.batch {
+	m.loading = "Deleting"
+	if len(pending.targets) > 1 {
 		m.loading += fmt.Sprintf(" · %d items", len(pending.targets))
 	}
 	home, root := m.report.Home, m.root
@@ -248,28 +248,13 @@ func (m *tuiModel) removalKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func removeTargets(ctx context.Context, pending *tuiRemoval, home, root string) tuiRemoved {
-	result := tuiRemoved{permanent: pending.permanent, batch: pending.batch}
+	var result tuiRemoved
 	var changed bool
 	for _, target := range pending.targets {
 		if ctx.Err() != nil {
 			break
 		}
-		entry := tuiRemovalResult{path: target.path}
-		if pending.permanent {
-			entry.err = deleteConfirmed(ctx, target.path, home, target.info)
-		} else {
-			path, current, err := trashTarget(target.path, home)
-			if err == nil && !os.SameFile(current, target.info) {
-				err = errors.New("path changed since it was selected")
-			}
-			if err == nil {
-				err = ctx.Err()
-			}
-			if err == nil {
-				entry.destination, err = moveToTrash(path)
-			}
-			entry.err = err
-		}
+		entry := tuiRemovalResult{path: target.path, err: deleteConfirmed(ctx, target.path, home, target.info)}
 		result.results = append(result.results, entry)
 		changed = changed || entry.err == nil
 	}
@@ -311,28 +296,12 @@ func (m *tuiModel) applyRemovals(msg tuiRemoved) tea.Cmd {
 		m.freeAfterRemoval = msg.available
 	}
 	m.rebuild()
-	if !msg.batch && len(msg.results) != 0 {
-		entry := msg.results[0]
-		switch {
-		case entry.err != nil:
-			m.status = entry.err.Error()
-		case msg.permanent:
-			m.status = "Deleted " + entry.path
-		default:
-			m.status = "Moved to " + entry.destination
-		}
-	} else {
-		verb := "Moved to Trash"
-		if msg.permanent {
-			verb = "Deleted"
-		}
-		m.status = fmt.Sprintf("%s %d", verb, succeeded)
-		if failed != 0 {
-			m.status += fmt.Sprintf(" · %d failed", failed)
-		}
-		if msg.stopped {
-			m.status += " · stopped"
-		}
+	m.status = fmt.Sprintf("Deleted %d", succeeded)
+	if failed != 0 {
+		m.status += fmt.Sprintf(" · %d failed", failed)
+	}
+	if msg.stopped {
+		m.status += " · stopped"
 	}
 	if succeeded != 0 {
 		return m.refreshScan(true)

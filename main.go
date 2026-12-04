@@ -24,7 +24,6 @@ const usage = `Usage: disk-audit [command] [options]
   doctor     Inspect APFS capacity, snapshots and open unlinked files
   compare    Show growth between two saved scans
   plan       Rank cleanup candidates from a saved scan or a fresh scan
-  trash      Preview one path and optionally move it to Finder Trash
   delete     Preview one path and optionally remove it permanently
 
 Run disk-audit <command> --help for options.
@@ -81,10 +80,8 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) error {
 			}
 			writeDoctor(out, report)
 			return nil
-		case "trash":
-			return runRemoval(ctx, args[1:], out, stderr, false)
 		case "delete":
-			return runRemoval(ctx, args[1:], out, stderr, true)
+			return runDelete(ctx, args[1:], out, stderr)
 		default:
 			if !strings.HasPrefix(args[0], "-") {
 				return fmt.Errorf("unknown command %q. Run disk-audit --help", args[0])
@@ -238,7 +235,7 @@ func localRemovalPath(path string) string {
 	return path
 }
 
-func trashTarget(input, home string) (string, os.FileInfo, error) {
+func deletionTarget(input, home string) (string, os.FileInfo, error) {
 	path, err := filepath.Abs(input)
 	if err != nil {
 		return "", nil, err
@@ -280,13 +277,9 @@ func trashTarget(input, home string) (string, os.FileInfo, error) {
 	return path, info, nil
 }
 
-func runRemoval(ctx context.Context, args []string, out, stderr io.Writer, permanent bool) error {
-	command, operation := "trash", "move to Finder Trash"
-	if permanent {
-		command, operation = "delete", "permanently delete"
-	}
-	flags := newFlags(command, "disk-audit "+command+" [--apply] [--measure] PATH", stderr)
-	apply := flags.Bool("apply", false, "confirm on a terminal and "+operation)
+func runDelete(ctx context.Context, args []string, out, stderr io.Writer) error {
+	flags := newFlags("delete", "disk-audit delete [--apply] [--measure] PATH", stderr)
+	apply := flags.Bool("apply", false, "confirm on a terminal and permanently delete")
 	measure := flags.Bool("measure", false, "scan the directory for a fresh size estimate")
 	if err := parseFlags(flags, args, 1); err != nil {
 		return err
@@ -303,7 +296,7 @@ func runRemoval(ctx context.Context, args []string, out, stderr io.Writer, perma
 		return err
 	}
 	home = alias(home)
-	path, identity, err := trashTarget(flags.Arg(0), home)
+	path, identity, err := deletionTarget(flags.Arg(0), home)
 	if err != nil {
 		return err
 	}
@@ -321,39 +314,21 @@ func runRemoval(ctx context.Context, args []string, out, stderr io.Writer, perma
 			fmt.Fprintln(out, "Directory measurement is partial.")
 		}
 	}
-	label := "Finder Trash preview"
-	if permanent {
-		label = "Permanent deletion preview"
-	}
-	fmt.Fprintf(out, "%s   %s   %s\n", label, size, display(path))
+	fmt.Fprintf(out, "Permanent deletion preview   %s   %s\n", size, display(path))
 	if !*apply {
 		return nil
 	}
-	fmt.Fprintf(out, "Type %s to %s this item: ", command, operation)
+	fmt.Fprint(out, "Type delete to permanently delete this item: ")
 	reply, err := bufio.NewReader(os.Stdin).ReadString('\n')
-	if err != nil || strings.TrimSpace(reply) != command {
+	if err != nil || strings.TrimSpace(reply) != "delete" {
 		return errors.New("confirmation canceled")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if permanent {
-		if err := deleteConfirmed(ctx, path, home, identity); err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "Deleted %s\n", display(path))
-		return nil
-	}
-	_, now, err := trashTarget(path, home)
-	if err != nil {
+	if err := deleteConfirmed(ctx, path, home, identity); err != nil {
 		return err
 	}
-	if !os.SameFile(identity, now) {
-		return errors.New("path changed during confirmation")
-	}
-	destination, err := moveToTrash(path)
-	if err == nil {
-		fmt.Fprintf(out, "Moved to %s\n", display(destination))
-	}
-	return err
+	fmt.Fprintf(out, "Deleted %s\n", display(path))
+	return nil
 }

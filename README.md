@@ -31,7 +31,7 @@ If you see access errors for folders you need, grant your terminal Full Disk Acc
 
 ## Review cleanup
 
-Press `4` for cleanup candidates last modified at least seven days ago. Press `o` there to include newer items. Select a file or folder in Browse, Files, or Cleanup and press `t` to preview moving it to Finder Trash. Press `y` to confirm or Esc to cancel. Press Space to mark an item, then `9` to review the Pending Deletion list. See the [bulk cleanup guide](docs/bulk-cleanup.md) for batch actions.
+Press `4` for cleanup candidates last modified at least seven days ago. Press `o` there to include newer items. Press Space to mark items and `9` to review Pending Deletion, or press `d` on an item to queue it and open the list. Press `/` to filter the list. In Pending Deletion, press `d` to preview the matching items, then type `delete` and press Enter to remove them permanently. See the [bulk cleanup guide](docs/bulk-cleanup.md) for batch marking.
 
 ## Command line
 

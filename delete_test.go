@@ -20,7 +20,7 @@ func TestDeleteTreeKeepsSymlinkTarget(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(tree, "link")); err != nil {
 		t.Fatal(err)
 	}
-	_, info, err := trashTarget(tree, home)
+	_, info, err := deletionTarget(tree, home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestDeleteChecksConfirmedIdentity(t *testing.T) {
 	}
 	path := filepath.Join(home, "item")
 	writeTestFile(t, path, 4096)
-	_, info, err := trashTarget(path, home)
+	_, info, err := deletionTarget(path, home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestDeleteChecksConfirmedIdentity(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, current, _ := trashTarget(path, home)
+	_, current, _ := deletionTarget(path, home)
 	if err := deleteConfirmed(ctx, path, home, current); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled delete produced %v", err)
 	}

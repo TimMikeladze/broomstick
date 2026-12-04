@@ -184,13 +184,17 @@ func TestClonePrivateBytes(t *testing.T) {
 	}
 }
 
-func TestSnapshotAndTrashTarget(t *testing.T) {
+func TestSnapshotAndDeletionTarget(t *testing.T) {
 	home, err := canonicalDir(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(home, "report.json.gz")
-	want := &scanReport{Version: schemaVersion, Root: home, VolumeID: "volume", Total: bytesUsed{Allocated: 20}}
+	stored := item{Path: filepath.Join(home, ".Trash", "old"), Category: "Trash", Action: "trash"}
+	want := &scanReport{Version: schemaVersion, Root: home, VolumeID: "volume", Total: bytesUsed{Allocated: 20},
+		Categories: map[string]bytesUsed{"Home files": {Allocated: 4}, "Trash": {Allocated: 16}},
+		Files:      []item{stored}, LogicalFiles: []item{stored}, Candidates: []item{stored},
+	}
 	if err := saveScan(path, want); err != nil {
 		t.Fatal(err)
 	}
@@ -201,9 +205,13 @@ func TestSnapshotAndTrashTarget(t *testing.T) {
 	if err != nil || got.Total != want.Total {
 		t.Fatalf("loaded %+v, error %v", got, err)
 	}
-	resolved, info, err := trashTarget(path, home)
+	if len(got.Categories) != 1 || got.Categories["Home files"].Allocated != 20 ||
+		got.Files[0].Category != "Home files" || got.LogicalFiles[0].Action != "" || len(got.Candidates) != 0 {
+		t.Fatalf("legacy scan still exposed its retired category or action: %+v", got)
+	}
+	resolved, info, err := deletionTarget(path, home)
 	if err != nil || resolved != path || info.Mode().Perm() != 0600 {
-		t.Fatalf("trash target %q (%v), error %v", resolved, info, err)
+		t.Fatalf("deletion target %q (%v), error %v", resolved, info, err)
 	}
 	link := filepath.Join(home, "symlink")
 	if err := os.Symlink(path, link); err != nil {
@@ -216,7 +224,7 @@ func TestSnapshotAndTrashTarget(t *testing.T) {
 	trashedItem := filepath.Join(trash, "report.json")
 	writeTestFile(t, trashedItem, 1)
 	for _, invalid := range []string{link, home, trash, trashedItem, filepath.Dir(home)} {
-		if _, _, err := trashTarget(invalid, home); err == nil {
+		if _, _, err := deletionTarget(invalid, home); err == nil {
 			t.Fatalf("accepted protected target %s", invalid)
 		}
 	}

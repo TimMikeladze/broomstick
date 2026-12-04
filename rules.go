@@ -39,7 +39,6 @@ func makeRules(home string) map[string]rule {
 	}
 	add(rule{"Projects", ""}, "workspace", "code", "Developer", "Projects", "src", "orca")
 	add(rule{"Personal files", ""}, "Downloads", "Desktop", "Documents", "Pictures", "Movies", "Music")
-	add(rule{"Trash", "trash"}, ".Trash")
 	add(rule{"Applications", ""}, "Applications")
 	add(rule{"App support and containers", ""}, "Library", "Library/Application Support", "Library/Containers", "Library/Group Containers")
 	add(rule{"App caches", "app-cache"}, "Library/Caches")
@@ -85,7 +84,7 @@ func selectRule(rules map[string]rule, path, name, parentCategory string) rule {
 		// Report individual children of stores so the plan can show an older
 		// child of a recently modified parent.
 		switch r.action {
-		case "app-cache", "tool-cache", "xcode-build", "worktree", "simulator-devices", "ios-backup", "trash", "logs":
+		case "app-cache", "tool-cache", "xcode-build", "worktree", "simulator-devices", "ios-backup", "logs":
 			return r
 		}
 	}
@@ -170,8 +169,6 @@ func fileAction(name, category string) string {
 		return "logs"
 	case "Virtual machines and containers":
 		return "vm-storage"
-	case "Trash":
-		return "trash"
 	}
 	if strings.HasSuffix(name, ".simruntime") {
 		return "simulator-runtimes"
@@ -194,5 +191,4 @@ var actionAdvice = map[string]string{
 	"ios-backup":         "Review backup dates in Finder's Manage Backups.",
 	"installer":          "Verify the installer is available if needed again.",
 	"logs":               "Review the log owner and retention settings.",
-	"trash":              "Review Trash in Finder before emptying it.",
 }

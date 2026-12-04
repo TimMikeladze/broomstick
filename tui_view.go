@@ -235,11 +235,11 @@ func (m *tuiModel) contextKeys() string {
 	case overviewTab:
 		return "2 browse · 8 coverage · r scan"
 	case browseTab:
-		return "Enter open · Backspace parent · " + mark + "/ filter · s size"
+		return "Enter open · Backspace parent · " + mark + "d review · / filter · s size"
 	case filesTab:
-		return mark + "t Trash · d delete · p reveal"
+		return mark + "d review · p reveal"
 	case cleanupTab:
-		return mark + "t Trash · d delete · o age"
+		return mark + "d review · o age"
 	case growthTab:
 		if len(m.baselines) > 0 {
 			return "b choose baseline · / filter"
@@ -248,11 +248,11 @@ func (m *tuiModel) contextKeys() string {
 	case apfsTab:
 		return "↑↓ scroll · PgUp/PgDn page"
 	case findTab:
-		return mark + "Enter open/reveal · / edit"
+		return mark + "d review · Enter open/reveal · / edit"
 	case coverageTab:
 		return "/ filter · 1 overview"
 	case markedTab:
-		return "Space unmark · t Trash all · d delete all"
+		return "Space unmark · / filter · d preview"
 	default:
 		return ""
 	}
@@ -302,6 +302,9 @@ func (m *tuiModel) subtitle() string {
 	case coverageTab:
 		return fmt.Sprintf("Coverage · %d issues · %d sampled", m.issueCount(), len(m.report.Problems)) + filter
 	case markedTab:
+		if m.filter != "" {
+			return fmt.Sprintf("%d of %d marked%s", len(m.rows), len(m.marked), filter)
+		}
 		return "Review marked items"
 	default:
 		return ""
@@ -381,6 +384,9 @@ func (m *tuiModel) emptyTable() string {
 			return "No candidates. Press o to include all ages."
 		}
 	case markedTab:
+		if m.filter != "" {
+			return "No marked paths match."
+		}
 		return "Mark items with Space or a."
 	}
 	return "No matching entries."
@@ -546,8 +552,7 @@ var tuiHelp = []string{
 	"Space               Mark / unmark item",
 	"[x] marked          [~] in marked folder",
 	"a                   Mark matching rows",
-	"t                   Preview Finder Trash",
-	"d                   Preview deletion",
+	"d                   Queue / preview deletion",
 	"q                   Quit",
 }
 
@@ -654,28 +659,14 @@ func (m *tuiModel) removalView() string {
 	header := titleStyle.Render("Disk Audit")
 	pending := m.pendingRemoval
 	page := m.removalPage()
-	if !pending.batch && len(pending.lines) > page {
-		return header + "\n\n" + m.fit("Enlarge the terminal to see the path.") + "\n" + m.fit("Esc cancel")
-	}
-	items := ""
-	if pending.batch {
-		items = fmt.Sprintf(" %d marked items", len(pending.targets))
-		if len(pending.targets) == 1 {
-			items = " 1 marked item"
-		}
-	}
-	prompt := "Move" + items + " to Finder Trash?"
-	keys := "y confirm · Esc cancel"
-	if pending.permanent {
-		prompt = "Permanently delete" + items + "?"
-		keys = "Type delete and press Enter · Esc cancel"
+	prompt := fmt.Sprintf("Permanently delete %d marked items?", len(pending.targets))
+	if len(pending.targets) == 1 {
+		prompt = "Permanently delete 1 marked item?"
 	}
 	end := min(len(pending.lines), pending.offset+page)
 	summary := ""
 	if len(pending.lines) > page {
 		summary = fmt.Sprintf("↑↓ scroll · lines %d–%d of %d", pending.offset+1, end, len(pending.lines))
-	} else if !pending.batch && pending.targets[0].size.Allocated > 0 {
-		summary = "Saved allocation   " + humanBytes(pending.targets[0].size.Allocated)
 	}
 	lines := []string{header, "", titleStyle.Render(m.fit(prompt)), m.fit(summary)}
 	lines = append(lines, pending.lines[pending.offset:end]...)
@@ -683,9 +674,6 @@ func (m *tuiModel) removalView() string {
 	if slices.ContainsFunc(pending.targets, func(target tuiRemovalTarget) bool { return target.vmStorage }) {
 		warning = "Removal can erase VM or container data."
 	}
-	lines = append(lines, m.fit(warning), m.fit(keys))
-	if pending.permanent {
-		lines = append(lines, m.fit(pending.typed+"▌"))
-	}
+	lines = append(lines, m.fit(warning), m.fit("Type delete and press Enter · Esc cancel"), m.fit(pending.typed+"▌"))
 	return strings.Join(lines, "\n")
 }

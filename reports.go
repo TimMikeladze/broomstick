@@ -205,6 +205,23 @@ func loadScan(path string) (*scanReport, error) {
 	if report.Version != schemaVersion || !filepath.IsAbs(report.Root) || report.VolumeID == "" {
 		return nil, fmt.Errorf("%s is not a supported disk-audit scan", path)
 	}
+	if size, ok := report.Categories["Trash"]; ok {
+		home := report.Categories["Home files"]
+		home.add(size)
+		report.Categories["Home files"] = home
+		delete(report.Categories, "Trash")
+	}
+	report.Candidates = slices.DeleteFunc(report.Candidates, func(it item) bool { return it.Action == "trash" })
+	for _, items := range [][]item{report.Dirs, report.Files, report.LogicalFiles, report.Candidates} {
+		for i := range items {
+			if items[i].Category == "Trash" {
+				items[i].Category = "Home files"
+			}
+			if items[i].Action == "trash" {
+				items[i].Action = ""
+			}
+		}
+	}
 	return &report, nil
 }
 
