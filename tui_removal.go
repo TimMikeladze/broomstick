@@ -13,10 +13,11 @@ import (
 )
 
 type tuiRemovalTarget struct {
-	path    string
-	info    os.FileInfo
-	size    bytesUsed
-	failure string
+	path      string
+	info      os.FileInfo
+	size      bytesUsed
+	vmStorage bool
+	failure   string
 }
 
 type tuiRemoval struct {
@@ -48,16 +49,20 @@ func (m *tuiModel) canMark() bool {
 	return m.report != nil && (m.tab >= browseTab && m.tab <= cleanupTab || m.tab == findTab)
 }
 
-func removalTarget(it item, home string) (tuiRemovalTarget, error) {
+func removalTarget(it item, home string, explicit bool) (tuiRemovalTarget, error) {
 	switch it.Action {
-	case "worktree", "vm-storage", "simulator-devices", "simulator-runtimes":
+	case "worktree", "simulator-devices", "simulator-runtimes":
 		return tuiRemovalTarget{}, errors.New(actionAdvice[it.Action])
+	case "vm-storage":
+		if !explicit {
+			return tuiRemovalTarget{}, errors.New("use Space for VM items")
+		}
 	}
 	if it.Incomplete {
 		return tuiRemovalTarget{}, errors.New("this item has partial coverage")
 	}
 	path, info, err := trashTarget(it.Path, home)
-	return tuiRemovalTarget{path: path, info: info, size: it.Size}, err
+	return tuiRemovalTarget{path: path, info: info, size: it.Size, vmStorage: it.Action == "vm-storage"}, err
 }
 
 func coveringPath[V any](paths map[string]V, path string) string {
@@ -94,10 +99,10 @@ func (m *tuiModel) toggleMark() tea.Cmd {
 		m.status = "Marked folder · " + shortPath(folder, m.report.Home)
 		return nil
 	}
-	return m.markRows(m.rows[m.cursor : m.cursor+1])
+	return m.markRows(m.rows[m.cursor:m.cursor+1], true)
 }
 
-func (m *tuiModel) markRows(rows []tuiRow) tea.Cmd {
+func (m *tuiModel) markRows(rows []tuiRow, explicit bool) tea.Cmd {
 	var items []item
 	for _, row := range rows {
 		if coveringPath(m.marked, localRemovalPath(row.item.Path)) == "" {
@@ -118,7 +123,7 @@ func (m *tuiModel) markRows(rows []tuiRow) tea.Cmd {
 			if ctx.Err() != nil {
 				break
 			}
-			target, err := removalTarget(it, home)
+			target, err := removalTarget(it, home, explicit)
 			if err != nil {
 				result.skipped++
 				if result.first == nil {
@@ -180,7 +185,7 @@ func (m *tuiModel) confirmSelection(permanent bool) {
 		if !ok {
 			return
 		}
-		target, err := removalTarget(row.item, m.report.Home)
+		target, err := removalTarget(row.item, m.report.Home, true)
 		if err != nil {
 			m.status = err.Error()
 			return
@@ -277,7 +282,7 @@ func removeTargets(ctx context.Context, pending *tuiRemoval, home, root string) 
 	return result
 }
 
-func (m *tuiModel) applyRemovals(msg tuiRemoved) {
+func (m *tuiModel) applyRemovals(msg tuiRemoved) tea.Cmd {
 	m.loading = ""
 	m.cancelRemoval()
 	m.cancelRemoval = nil
@@ -316,17 +321,21 @@ func (m *tuiModel) applyRemovals(msg tuiRemoved) {
 		default:
 			m.status = "Moved to " + entry.destination
 		}
-		return
+	} else {
+		verb := "Moved to Trash"
+		if msg.permanent {
+			verb = "Deleted"
+		}
+		m.status = fmt.Sprintf("%s %d", verb, succeeded)
+		if failed != 0 {
+			m.status += fmt.Sprintf(" · %d failed", failed)
+		}
+		if msg.stopped {
+			m.status += " · stopped"
+		}
 	}
-	verb := "Moved to Trash"
-	if msg.permanent {
-		verb = "Deleted"
+	if succeeded != 0 {
+		return m.refreshScan(true)
 	}
-	m.status = fmt.Sprintf("%s %d", verb, succeeded)
-	if failed != 0 {
-		m.status += fmt.Sprintf(" · %d failed", failed)
-	}
-	if msg.stopped {
-		m.status += " · stopped"
-	}
+	return nil
 }

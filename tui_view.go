@@ -187,7 +187,7 @@ func (m *tuiModel) detail() (string, string) {
 		if count := m.scanCount.Load(); count > 0 && (m.loading == "Scanning" || m.loading == "Loading scan") {
 			progress = fmt.Sprintf(" · %d entries", count)
 		}
-		return titleStyle.Render(m.fit(m.loading + "…" + progress)), ""
+		return titleStyle.Render(m.fit(m.loading + "…" + progress)), m.fit(m.status)
 	}
 	if m.status != "" {
 		note := ""
@@ -679,7 +679,11 @@ func (m *tuiModel) removalView() string {
 	}
 	lines := []string{header, "", titleStyle.Render(m.fit(prompt)), m.fit(summary)}
 	lines = append(lines, pending.lines[pending.offset:end]...)
-	lines = append(lines, "", m.fit(keys))
+	warning := ""
+	if slices.ContainsFunc(pending.targets, func(target tuiRemovalTarget) bool { return target.vmStorage }) {
+		warning = "Removal can erase VM or container data."
+	}
+	lines = append(lines, m.fit(warning), m.fit(keys))
 	if pending.permanent {
 		lines = append(lines, m.fit(pending.typed+"▌"))
 	}

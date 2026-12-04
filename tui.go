@@ -72,8 +72,9 @@ type tuiModel struct {
 }
 
 type tuiLoaded struct {
-	report *scanReport
-	err    error
+	report       *scanReport
+	err          error
+	afterRemoval bool
 }
 type tuiFolder struct {
 	path, reveal string
@@ -144,12 +145,12 @@ func (m *tuiModel) Init() tea.Cmd {
 	return tea.Batch(tickTUI(), func() tea.Msg {
 		if from != "" {
 			report, err := loadScan(from)
-			return tuiLoaded{report, err}
+			return tuiLoaded{report: report, err: err}
 		}
 		if previous := latestScan(history, root); previous != nil {
 			return tuiLoaded{report: previous}
 		}
-		return refreshReport(ctx, root, history, 7, count)
+		return refreshReport(ctx, history, tuiScanOptions(root, count))
 	})
 }
 
@@ -157,14 +158,20 @@ func tickTUI() tea.Cmd {
 	return tea.Tick(400*time.Millisecond, func(t time.Time) tea.Msg { return tuiTick(t) })
 }
 
-func refreshReport(ctx context.Context, root, history string, depth int, count *atomic.Int64) tuiLoaded {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return tuiLoaded{err: err}
-	}
-	opts := scanOptions{Root: root, Home: home, Depth: depth, Top: 50, MinBytes: 32_000_000,
+func tuiScanOptions(root string, count *atomic.Int64) scanOptions {
+	return scanOptions{Root: root, Depth: 7, Top: 50, MinBytes: 32_000_000,
 		Progress: func(entries int64, _ string) { count.Store(entries) }}
-	if info, err := inspectDisk(ctx, root); err == nil {
+}
+
+func refreshReport(ctx context.Context, history string, opts scanOptions) tuiLoaded {
+	if opts.Home == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return tuiLoaded{err: err}
+		}
+		opts.Home = home
+	}
+	if info, err := inspectDisk(ctx, opts.Root); err == nil {
 		opts.VolumeID = info.VolumeUUID
 	}
 	report, err := scan(ctx, opts)
@@ -172,10 +179,27 @@ func refreshReport(ctx context.Context, root, history string, depth int, count *
 		return tuiLoaded{err: err}
 	}
 	if err := os.MkdirAll(history, 0700); err != nil {
-		return tuiLoaded{report, err}
+		return tuiLoaded{report: report, err: err}
 	}
 	path := filepath.Join(history, "scan-"+report.Started.Format("2006-01-02-150405.000")+".json.gz")
-	return tuiLoaded{report, saveScan(path, report)}
+	return tuiLoaded{report: report, err: saveScan(path, report)}
+}
+
+func (m *tuiModel) refreshScan(afterRemoval bool) tea.Cmd {
+	m.loading, m.scanCount = "Scanning", &atomic.Int64{}
+	m.diagnostics = nil
+	ctx, history, opts := m.ctx, m.history, tuiScanOptions(m.root, m.scanCount)
+	if m.report != nil {
+		opts.Depth = m.report.Depth
+		if afterRemoval {
+			opts.Home, opts.MinBytes = m.report.Home, m.report.MinBytes
+		}
+	}
+	return func() tea.Msg {
+		loaded := refreshReport(ctx, history, opts)
+		loaded.afterRemoval = afterRemoval
+		return loaded
+	}
 }
 
 func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -197,12 +221,24 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setFilter(m.filter + strings.TrimSpace(msg.Content))
 		}
 	case tuiLoaded:
-		m.loading, m.status = "", ""
+		m.loading = ""
+		if !msg.afterRemoval {
+			m.status = ""
+		}
 		if msg.err != nil {
-			m.status = msg.err.Error()
+			if msg.afterRemoval {
+				m.status += " · Refresh failed · " + msg.err.Error()
+			} else {
+				m.status = msg.err.Error()
+			}
 		}
 		if msg.report != nil {
+			path := m.path
+			row, _ := m.selected()
 			m.report, m.root, m.path = msg.report, msg.report.Root, msg.report.Root
+			if msg.afterRemoval && m.tab == browseTab && strings.HasPrefix(path, childPath(m.root, "")) {
+				m.path = path
+			}
 			m.problems = slices.Clone(msg.report.Problems)
 			m.index, m.direct = make(map[string][]item), make(map[string][]item)
 			for _, d := range msg.report.Dirs {
@@ -213,9 +249,16 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.removed, m.freeAfterRemoval = nil, nil
 			m.cursor, m.offset, m.apfsOffset = 0, 0, 0
 			m.rebuild()
+			loadTab := m.loadTab()
+			if msg.afterRemoval {
+				m.reveal(row.item.Path)
+				if m.tab == browseTab && m.path != m.root {
+					loadTab = m.openFolder(m.path, row.item.Path)
+				}
+			}
 			ctx, report := m.ctx, msg.report
-			return m, tea.Batch(m.loadTab(), func() tea.Msg {
-				files, err := immediateFiles(ctx, report.Root)
+			return m, tea.Batch(loadTab, func() tea.Msg {
+				files, err := immediateFiles(ctx, report.Root, report.Home)
 				if err != nil {
 					return nil
 				}
@@ -242,7 +285,12 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.problems = append(m.problems, msg.problems...)
 		m.direct[msg.path] = msg.files
-		m.showFolder(msg.path, msg.reveal)
+		if m.tab == browseTab && m.path == msg.path {
+			m.rebuild()
+			m.reveal(msg.reveal)
+		} else {
+			m.showFolder(msg.path, msg.reveal)
+		}
 	case tuiDoctor:
 		m.loading = ""
 		m.diagnostics = msg.report
@@ -258,7 +306,7 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tuiMarked:
 		m.applyMarks(msg)
 	case tuiRemoved:
-		m.applyRemovals(msg)
+		return m, m.applyRemovals(msg)
 	}
 	return m, nil
 }
@@ -356,13 +404,7 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 			m.openBaselinePicker()
 		}
 	case "r":
-		m.loading, m.scanCount = "Scanning", &atomic.Int64{}
-		ctx, root, history, count, depth := m.ctx, m.root, m.history, m.scanCount, 7
-		if m.report != nil {
-			depth = m.report.Depth
-		}
-		m.diagnostics = nil
-		return func() tea.Msg { return refreshReport(ctx, root, history, depth, count) }
+		return m.refreshScan(false)
 	case "s":
 		if m.tab >= browseTab && m.tab <= cleanupTab || m.tab == findTab {
 			row, _ := m.selected()
@@ -405,7 +447,7 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.toggleMark()
 	case "a":
 		if m.canMark() {
-			return m.markRows(m.rows)
+			return m.markRows(m.rows, false)
 		}
 	}
 	m.clamp()
@@ -452,7 +494,7 @@ func (m *tuiModel) openFolder(path, reveal string) tea.Cmd {
 	ctx, home := m.ctx, m.report.Home
 	indexed := m.index[path] != nil
 	return func() tea.Msg {
-		files, err := immediateFiles(ctx, path)
+		files, err := immediateFiles(ctx, path, home)
 		if err != nil || indexed {
 			return tuiFolder{path: path, reveal: reveal, files: files, err: err}
 		}
@@ -480,7 +522,7 @@ func (m *tuiModel) reveal(path string) {
 	}
 }
 
-func immediateFiles(ctx context.Context, path string) ([]item, error) {
+func immediateFiles(ctx context.Context, path, home string) ([]item, error) {
 	dir, err := openDir(atCurrent, path)
 	if err != nil {
 		return nil, err
@@ -498,6 +540,7 @@ func immediateFiles(ctx context.Context, path string) ([]item, error) {
 	if err != nil {
 		return nil, err
 	}
+	category := rootCategory(makeRules(home), alias(path), home)
 	var files []item
 	for _, e := range entries {
 		if e.statNeeded || e.errno != 0 {
@@ -506,7 +549,11 @@ func immediateFiles(ctx context.Context, path string) ([]item, error) {
 		if e.kind != kindFile || e.errno != 0 {
 			continue
 		}
-		files = append(files, item{Path: childPath(path, e.name), Size: e.size, Modified: e.modified})
+		file := item{Path: childPath(path, e.name), Size: e.size, Modified: e.modified}
+		if fileAction(e.name, fileRule(e.name, category)) == "vm-storage" {
+			file.Action = "vm-storage"
+		}
+		files = append(files, file)
 	}
 	return files, nil
 }

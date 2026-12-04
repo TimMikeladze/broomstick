@@ -302,6 +302,67 @@ func TestTUIMarksAcrossFilteredViews(t *testing.T) {
 	}
 }
 
+func TestTUIVMStorageCanBeRemovedWhenExplicitlySelected(t *testing.T) {
+	home, err := canonicalDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk := filepath.Join(home, "Library", "Group Containers", "HUAQ24HBR6.dev.orbstack", "data", "data.img.raw")
+	ordinary := filepath.Join(home, "ordinary")
+	writeTestFile(t, disk, 1)
+	writeTestFile(t, ordinary, 1)
+	m := newTUI(context.Background(), home, "", t.TempDir())
+	m.Update(tuiLoaded{report: &scanReport{Root: home, Home: home, Files: []item{
+		{Path: disk, Action: "vm-storage"}, {Path: ordinary},
+	}}})
+	m.Update(tea.WindowSizeMsg{Width: 220, Height: 25})
+	press(m, '3', "3")
+	finishTUICommand(m, press(m, 'a', "a"))
+	if _, ok := m.marked[ordinary]; !ok || len(m.marked) != 1 {
+		t.Fatalf("bulk marking should queue only the ordinary file: %+v", m.marked)
+	}
+
+	press(m, 'd', "d")
+	if got := m.render(); !strings.Contains(got, "Permanently delete") ||
+		!strings.Contains(got, disk) || !strings.Contains(got, "VM or container data") {
+		t.Errorf("explicit deletion did not preview the disk and its warning:\n%s", got)
+	}
+	if press(m, tea.KeyEnter, "") != nil {
+		t.Fatal("deletion started without the confirmation phrase")
+	}
+	press(m, tea.KeyEscape, "")
+
+	finishTUICommand(m, press(m, 'p', "p"))
+	finishTUICommand(m, press(m, 'a', "a"))
+	if _, ok := m.marked[disk]; ok {
+		t.Fatal("bulk marking in Browse queued VM storage")
+	}
+	finishTUICommand(m, press(m, tea.KeySpace, " "))
+	if _, ok := m.marked[disk]; !ok {
+		t.Fatal("Space did not queue the selected VM disk")
+	}
+
+	press(m, '9', "9")
+	m.Update(tea.WindowSizeMsg{Width: 42, Height: 11})
+	press(m, 't', "t")
+	if got := m.render(); !strings.Contains(got, "2 marked items") || !strings.Contains(got, "VM or container data") {
+		t.Errorf("compact batch Trash preview lost the VM warning:\n%s", got)
+	}
+	press(m, tea.KeyEscape, "")
+	press(m, 'd', "d")
+	for _, r := range "delete" {
+		press(m, r, string(r))
+	}
+	batch := press(m, tea.KeyEnter, "")
+	if batch == nil {
+		t.Fatal("confirmation did not start VM storage deletion")
+	}
+	finishTUICommand(m, batch)
+	if _, err := os.Stat(disk); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("confirmed fixture disk still exists: %v", err)
+	}
+}
+
 func TestTUIBulkDeleteKeepsFailedMarks(t *testing.T) {
 	home, err := canonicalDir(t.TempDir())
 	if err != nil {
@@ -312,9 +373,12 @@ func TestTUIBulkDeleteKeepsFailedMarks(t *testing.T) {
 		writeTestFile(t, path, 1)
 	}
 	m := newTUI(context.Background(), home, "", t.TempDir())
-	m.Update(tuiLoaded{report: &scanReport{Root: home, Home: home, Files: []item{
-		{Path: first}, {Path: changed}, {Path: last},
-	}}})
+	report := &scanReport{
+		Root: home, Home: home, Depth: 2,
+		Total: bytesUsed{Allocated: 1 << 40},
+		Files: []item{{Path: first}, {Path: changed}, {Path: last}},
+	}
+	m.Update(tuiLoaded{report: report})
 	m.Update(tea.WindowSizeMsg{Width: 132, Height: 25})
 	press(m, '3', "3")
 	finishTUICommand(m, press(m, 'a', "a"))
@@ -342,7 +406,7 @@ func TestTUIBulkDeleteKeepsFailedMarks(t *testing.T) {
 	if batch == nil {
 		t.Fatal("confirmation did not start the batch")
 	}
-	finishTUICommand(m, batch)
+	_, refresh := m.Update(batch())
 	for _, path := range []string{first, last} {
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("%s still present: %v", path, err)
@@ -358,6 +422,17 @@ func TestTUIBulkDeleteKeepsFailedMarks(t *testing.T) {
 	}
 	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got, "9 Pending Deletion (1)") {
 		t.Fatalf("Pending Deletion should count the remaining mark: %q", got)
+	}
+	if refresh == nil {
+		t.Fatal("successful removals did not schedule a fresh scan")
+	}
+	m.Update(refresh())
+	if m.report == report || m.report.Total.Allocated >= report.Total.Allocated {
+		t.Fatalf("rescan did not update the stale total: %d", m.report.Total.Allocated)
+	}
+	if m.tab != markedTab || len(m.rows) != 1 || m.rows[0].item.Path != changed ||
+		!strings.Contains(m.status, "Deleted 2 · 1 failed") {
+		t.Fatalf("rescan lost the failed mark or removal status: %q, %+v", m.status, m.rows)
 	}
 }
 
