@@ -1,0 +1,295 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+func TestTUIBrowseAndFilter(t *testing.T) {
+	m := newTUI(context.Background(), "/example", "", t.TempDir())
+	_, _ = m.Update(tuiLoaded{report: &scanReport{Root: "/example", Dirs: []item{
+		{Path: "/example/dev", Size: bytesUsed{Allocated: 800, Private: 500}},
+		{Path: "/example/docs", Size: bytesUsed{Allocated: 300, Private: 300}},
+		{Path: "/example/dev/build", Size: bytesUsed{Allocated: 700, Private: 400}},
+	}}})
+	m.key(tea.KeyPressMsg{Code: '2', Text: "2"})
+	if len(m.rows) != 2 || m.rows[0].name != "dev/" {
+		t.Fatalf("browse rows %+v", m.rows)
+	}
+	m.key(tea.KeyPressMsg{Code: '/', Text: "/"})
+	m.key(tea.KeyPressMsg{Code: 'd', Text: "docs"})
+	m.key(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if len(m.rows) != 1 || m.rows[0].name != "docs/" {
+		t.Fatalf("filter rows %+v", m.rows)
+	}
+	m.key(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if len(m.rows) != 2 || !strings.Contains(m.render(), "Disk Audit") {
+		t.Fatal("escape did not clear the filter")
+	}
+}
+
+func press(m *tuiModel, code rune, value string) tea.Cmd {
+	_, cmd := m.Update(tea.KeyPressMsg{Code: code, Text: value})
+	return cmd
+}
+
+func TestTUITabOrderMatchesShortcuts(t *testing.T) {
+	m := newTUI(context.Background(), "/example", "", t.TempDir())
+	m.Update(tuiLoaded{report: &scanReport{Root: "/example"}})
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 25})
+	if got := ansi.Strip(m.navigation()); !strings.Contains(got,
+		"1 Overview  2 Browse  3 Files  4 Cleanup  5 Growth  6 APFS  7 Find  8 Coverage  9 Marked") {
+		t.Fatalf("tab order: %q", got)
+	}
+	for i, tab := range []tuiTab{overviewTab, browseTab, filesTab, cleanupTab, growthTab, apfsTab, findTab, coverageTab, markedTab} {
+		key := rune('1' + i)
+		press(m, key, string(key))
+		if m.tab != tab {
+			t.Fatalf("key %c opened %s, want %s", key, tuiTabs[m.tab], tuiTabs[tab])
+		}
+		m.loading, m.filtering = "", false
+	}
+	press(m, tea.KeyTab, "")
+	if m.tab != overviewTab {
+		t.Fatalf("Tab after Marked opened %s", tuiTabs[m.tab])
+	}
+}
+
+func TestTUIOverviewAndFind(t *testing.T) {
+	m := newTUI(context.Background(), "/example", "", t.TempDir())
+	archive := item{Path: "/example/downloads/Atlas archive.dmg", Category: "Disk images"}
+	m.Update(tuiLoaded{report: &scanReport{
+		Root: "/example", Space: space{Total: 1000, Available: 100}, Total: bytesUsed{Allocated: 800},
+		Categories: map[string]bytesUsed{"Disk images": {Allocated: 600}, "Other": {Allocated: 200}},
+		Dirs:       []item{{Path: "/example/downloads", Category: "Other"}},
+		Files:      []item{archive}, LogicalFiles: []item{archive},
+		Issues: map[string]int64{"permission": 7}, Problems: []problem{{"/example/locked", "permission", "operation not permitted"}},
+	}})
+	if got := m.render(); !strings.Contains(got, "100 B free of 1.00 kB") || !strings.Contains(got, "75%") ||
+		!strings.Contains(got, "7 scan issues") {
+		t.Fatalf("overview missing capacity, category share or coverage: %s", got)
+	}
+	press(m, tea.KeyEnter, "")
+	if len(m.rows) != 1 || m.rows[0].item.Path != archive.Path {
+		t.Fatalf("category matches: %+v", m.rows)
+	}
+	press(m, 'f', "f")
+	m.Update(tea.PasteMsg{Content: "atlas downloads"})
+	press(m, tea.KeyEnter, "")
+	if len(m.rows) != 1 || m.rows[0].item.Path != archive.Path {
+		t.Fatalf("find results: %+v", m.rows)
+	}
+	m.direct["/example/downloads"] = []item{{Path: "/example/downloads/another.txt"}, archive}
+	press(m, tea.KeyEnter, "")
+	if row, ok := m.selected(); !ok || m.path != "/example/downloads" || row.item.Path != archive.Path {
+		t.Fatalf("find did not reveal file: %s %+v", m.path, row)
+	}
+	press(m, 'i', "i")
+	if got := m.render(); !strings.Contains(got, "7 issues") || !strings.Contains(got, "1 sampled") ||
+		!strings.Contains(got, "operation not permitted") {
+		t.Fatalf("coverage inspector: %s", got)
+	}
+}
+
+func TestTUIGrowthBaselinePicker(t *testing.T) {
+	history := t.TempDir()
+	now := time.Now().Truncate(time.Second)
+	report := scanReport{Version: schemaVersion, Root: "/example", Home: "/home", VolumeID: "volume",
+		Depth: 3, Started: now, Total: bytesUsed{Allocated: 500}}
+	save := func(name string, age time.Duration, volume string, size int64) {
+		t.Helper()
+		old := report
+		old.Started, old.VolumeID, old.Total.Allocated = now.Add(-age), volume, size
+		if err := saveScan(filepath.Join(history, name), &old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("newest.json.gz", time.Hour, "volume", 400)
+	save("older.json", 2*time.Hour, "volume", 100)
+	save("different-volume.json", time.Minute, "different", 400)
+	save("future.json", -time.Hour, "volume", 700)
+	if err := os.WriteFile(filepath.Join(history, "corrupt.json"), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m := newTUI(context.Background(), report.Root, "", history)
+	m.Update(tuiLoaded{report: &report})
+	load := press(m, '5', "5")
+	m.Update(load())
+	if m.delta == nil || m.delta.Allocated.Change != 100 {
+		t.Fatalf("default comparison: %+v", m.delta)
+	}
+	press(m, 'b', "b")
+	press(m, tea.KeyDown, "")
+	selectBaseline := press(m, tea.KeyEnter, "")
+	if selectBaseline == nil {
+		t.Fatal("picker did not schedule comparison")
+	}
+	m.Update(selectBaseline())
+	if m.delta == nil || m.delta.Allocated.Change != 400 {
+		t.Fatalf("selected comparison: %+v", m.delta)
+	}
+	press(m, 'b', "b")
+	press(m, tea.KeyEscape, "")
+	if m.delta.Allocated.Change != 400 || strings.Contains(m.render(), "Choose a baseline") {
+		t.Fatal("cancelling the picker changed the active comparison")
+	}
+}
+
+func TestTUICompactNavigation(t *testing.T) {
+	m := newTUI(context.Background(), "/example", "", t.TempDir())
+	m.Update(tuiLoaded{report: &scanReport{Root: "/example", Dirs: []item{
+		{Path: "/example/資料の長い名前フォルダの長い名前", Size: bytesUsed{Allocated: 800}},
+	}}})
+	m.Update(tea.WindowSizeMsg{Width: 42, Height: 11})
+	press(m, '2', "2")
+	press(m, '?', "?")
+	if got := m.render(); !strings.Contains(got, "Keyboard shortcuts") {
+		t.Fatalf("help screen: %s", got)
+	}
+	press(m, tea.KeyEscape, "")
+	got := m.render()
+	if !strings.Contains(got, "フォルダ") {
+		t.Fatalf("compact browse hid the folder name: %s", got)
+	}
+	rows := strings.Split(got, "\n")
+	if len(rows) > m.height {
+		t.Fatalf("compact screen used %d rows", len(rows))
+	}
+	for _, row := range rows {
+		if ansi.StringWidth(row) >= m.width {
+			t.Fatalf("compact screen overflow: %q", row)
+		}
+	}
+	press(m, '1', "1")
+	if got := strings.Split(m.render(), "\n"); len(got) > m.height {
+		t.Fatalf("compact overview used %d rows", len(got))
+	}
+}
+
+func TestPartialRowExplainsReadFailure(t *testing.T) {
+	m := newTUI(context.Background(), "/example", "", t.TempDir())
+	_, _ = m.Update(tuiLoaded{report: &scanReport{Root: "/example", Dirs: []item{{
+		Path: "/example/Library", Incomplete: true,
+	}}, Problems: []problem{{
+		Path: "/example/Library/TextEdit/Data", Kind: "read", Error: "interrupted system call",
+	}}}})
+	press(m, '2', "2")
+	render := m.render()
+	if !strings.Contains(render, "TextEdit/Data") || !strings.Contains(render, "interrupted system call") {
+		t.Fatalf("missing selected path's cause: %s", render)
+	}
+}
+
+func TestTUIMarksAcrossFilteredViews(t *testing.T) {
+	home, err := canonicalDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(home, "bundle")
+	files := []item{{Path: filepath.Join(folder, "archive-inner")}, {Path: filepath.Join(home, "keep")}}
+	for _, name := range []string{"archive-a", "archive-b", "archive-c", "archive-d", "archive-e"} {
+		files = append(files, item{Path: filepath.Join(home, name)})
+	}
+	files = append(files, item{Path: filepath.Join(home, "archive-partial"), Incomplete: true})
+	for _, file := range files {
+		writeTestFile(t, file.Path, 1)
+	}
+	report := &scanReport{Root: home, Home: home, Dirs: []item{{Path: folder}}, Files: files}
+	m := newTUI(context.Background(), home, "", t.TempDir())
+	m.Update(tuiLoaded{report: report})
+	m.Update(tea.WindowSizeMsg{Width: 42, Height: 11})
+	press(m, '3', "3")
+	press(m, '/', "/")
+	m.Update(tea.PasteMsg{Content: "archive"})
+	press(m, tea.KeyEnter, "")
+	finishTUICommand(m, press(m, 'a', "a"))
+	if !strings.Contains(m.render(), "1 skipped") {
+		t.Fatal("bulk mark did not report the partial row")
+	}
+	press(m, '2', "2")
+	finishTUICommand(m, press(m, tea.KeySpace, " "))
+	m.Update(tuiLoaded{report: report})
+	press(m, '9', "9")
+	if len(m.rows) != 6 {
+		t.Fatalf("marked rows: %+v", m.rows)
+	}
+	for _, row := range m.rows {
+		if row.item.Path == files[0].Path || row.item.Path == files[1].Path || row.item.Incomplete {
+			t.Fatalf("unexpected mark: %+v", row)
+		}
+	}
+	press(m, tea.KeySpace, " ")
+	if len(m.rows) != 5 {
+		t.Fatalf("unmark left %d rows", len(m.rows))
+	}
+}
+
+func TestTUIBulkDeleteKeepsFailedMarks(t *testing.T) {
+	home, err := canonicalDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, changed, last := filepath.Join(home, "a"), filepath.Join(home, "b"), filepath.Join(home, "c")
+	for _, path := range []string{first, changed, last} {
+		writeTestFile(t, path, 1)
+	}
+	m := newTUI(context.Background(), home, "", t.TempDir())
+	m.Update(tuiLoaded{report: &scanReport{Root: home, Home: home, Files: []item{
+		{Path: first}, {Path: changed}, {Path: last},
+	}}})
+	m.Update(tea.WindowSizeMsg{Width: 132, Height: 25})
+	press(m, '3', "3")
+	finishTUICommand(m, press(m, 'a', "a"))
+	press(m, '9', "9")
+	press(m, 't', "t")
+	if got := m.render(); !strings.Contains(got, "Finder Trash") || !strings.Contains(got, last) {
+		t.Fatalf("Trash did not preview the full batch: %s", got)
+	}
+	press(m, tea.KeyEscape, "")
+	press(m, 'd', "d")
+	if _, err := os.Stat(first); err != nil {
+		t.Fatalf("preview changed the filesystem: %v", err)
+	}
+	if press(m, tea.KeyEnter, "") != nil {
+		t.Fatal("deletion started without the confirmation phrase")
+	}
+	if err := os.Rename(changed, changed+"-original"); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, changed, 1)
+	for _, r := range "delete" {
+		press(m, r, string(r))
+	}
+	batch := press(m, tea.KeyEnter, "")
+	if batch == nil {
+		t.Fatal("confirmation did not start the batch")
+	}
+	finishTUICommand(m, batch)
+	for _, path := range []string{first, last} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s still present: %v", path, err)
+		}
+	}
+	for _, path := range []string{changed, changed + "-original"} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(m.rows) != 1 || m.rows[0].item.Path != changed || !strings.Contains(m.rows[0].note, "changed") {
+		t.Fatalf("failed item and its reason were not kept: %+v", m.rows)
+	}
+}
+
+func finishTUICommand(m *tuiModel, cmd tea.Cmd) {
+	if cmd != nil {
+		m.Update(cmd())
+	}
+}

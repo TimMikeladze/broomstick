@@ -1,0 +1,11 @@
+# Terminal workflows
+
+Disk Audit opens on an overview of the current scan. Show volume free space separately from the allocation measured under the scan root. Rank categories by measured allocation and show each category's share. Enter on a category opens matching saved paths. Coverage shows issue counts and recorded path samples, including mount boundaries.
+
+Number terminal tabs from left to right. Overview opens first, and Browse is available in one keystroke.
+
+1. Use `1` for Overview, `7` or `f` for Find, `8` or `i` for Coverage, and `?` for key help. Find matches path and category words across saved directories and ranked files. Deduplicate paths and open a directory or reveal a file in its parent. Keep `/` as a filter for the current table. Use category bars and narrow layouts that keep filenames visible.
+2. In Growth, pick the newest compatible earlier scan by scan time. Add a baseline picker on `b` and keep the active comparison while the picker is open. Reuse the CLI's compatibility rules. Load reports one at a time and keep only the newest compatible report plus the filenames and summaries for the picker.
+3. Update the usage guide and verify the workflow on a fixture in both compact and wide terminals. Cover saved scans missing ranked data, duplicate Find results, incompatible or corrupt history, returning to the selected path, and resize behavior.
+
+Scan JSON and CLI output stay compatible with earlier versions. Find uses saved paths, so it can miss files outside the rankings and directories below the report depth. Going to a folder reads the live filesystem. Trash and permanent deletion require confirmation and reject paths inside Finder Trash. See [Bulk cleanup](bulk-cleanup.md) for marking and batch confirmation.
