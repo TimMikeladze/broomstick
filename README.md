@@ -2,6 +2,8 @@
 
 Find what takes up space on your Mac, compare scans, and preview cleanup from your terminal.
 
+![Disk Audit Overview showing free space and disk usage by category](docs/screenshots/overview.png)
+
 ## Get started
 
 Requires macOS and [Go 1.26 or newer](https://go.dev/dl/). If you don't have Xcode or the Apple Command Line Tools, run `xcode-select --install`.
@@ -32,6 +34,8 @@ If you see access errors for folders you need, grant your terminal Full Disk Acc
 ## Review cleanup
 
 Press `4` for cleanup candidates last modified at least seven days ago. Press `o` there to include newer items. Press Space to mark items and `9` to review Pending Deletion, or press `d` on an item to queue it and open the list. Press `/` to filter the list. In Pending Deletion, press `d` to preview the matching items, then type `delete` and press Enter to remove them permanently. See the [bulk cleanup guide](docs/bulk-cleanup.md) for batch marking.
+
+![Pending Deletion showing marked paths, their sizes, and the preview shortcut](docs/screenshots/pending-deletion.png)
 
 ## Command line
 
