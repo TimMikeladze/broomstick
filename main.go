@@ -24,6 +24,7 @@ const usage = `Usage: disk-audit [command] [options]
   doctor     Inspect APFS capacity, snapshots and open unlinked files
   compare    Show growth between two saved scans
   plan       Rank cleanup candidates from a saved scan or a fresh scan
+  agent      Analyze disk usage and return a read-only cleanup handoff in JSON
   delete     Preview one path and optionally remove it permanently
 
 Run disk-audit <command> --help for options.
@@ -62,6 +63,8 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) error {
 			return runScan(ctx, args[1:], out, stderr, false)
 		case "plan":
 			return runScan(ctx, args[1:], out, stderr, true)
+		case "agent":
+			return runAgent(ctx, args[1:], out, stderr)
 		case "compare":
 			return runCompare(args[1:], out, stderr)
 		case "doctor":

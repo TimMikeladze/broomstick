@@ -42,7 +42,10 @@ Press `4` for cleanup candidates last modified at least seven days ago. Press `o
 ```sh
 ./disk-audit scan     # Print a disk usage report
 ./disk-audit doctor   # Show APFS volumes, snapshots, and open unlinked files
+./disk-audit agent --root "$HOME/Library/Developer"  # Produce a read-only JSON report
 ./disk-audit --help   # List all commands, including compare and plan
 ```
 
 Run `./disk-audit scan --help` for scan options. For tests, run `go test ./...`.
+
+Use [agent mode](docs/agent-mode.md) to give Codex or Claude a cleanup shortlist with sizes, coverage, and review instructions. The agent asks which items you approve and hands cleanup back to you.

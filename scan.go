@@ -81,11 +81,12 @@ type scanReport struct {
 }
 
 type scanOptions struct {
-	Root, Home string
-	VolumeID   string
-	Depth, Top int
-	MinBytes   int64
-	Progress   func(entries int64, path string)
+	Root, Home           string
+	VolumeID             string
+	Depth, Top           int
+	MinBytes             int64
+	BoundaryIsIncomplete bool
+	Progress             func(entries int64, path string)
 }
 
 type scanner struct {
@@ -308,6 +309,7 @@ func (s *scanner) walk(dir *os.File, parent int, name, path string, depth int, i
 		s.report.Entries++
 		if e.mount || e.firmlink {
 			s.record(childPath(path, e.name), "boundary", "mount point or firmlink")
+			current.Incomplete = current.Incomplete || s.opts.BoundaryIsIncomplete
 			continue
 		}
 		if e.errno != 0 || e.statNeeded {
@@ -368,6 +370,7 @@ func (s *scanner) walk(dir *os.File, parent int, name, path string, depth int, i
 		if st.Dev != s.device {
 			next.Close()
 			s.record(child, "boundary", "different filesystem")
+			current.Incomplete = current.Incomplete || s.opts.BoundaryIsIncomplete
 			continue
 		}
 		e.size = bytesUsed{Allocated: st.Blocks * 512, Logical: st.Size}
