@@ -1087,29 +1087,29 @@ func (m *tuiModel) welcome(height int) []string {
 	return out
 }
 
-// welcomeLogo draws the logo above the welcome text when there is room: the
-// wordmark and a sweeping broom during a scan, the rocking broom while a scan
-// opens, and the wordmark over a dusty floor when no scan is loaded. Frames
-// stand still when no scan is loaded because the screen redraws once a second.
+// welcomeLogo draws the sweeping broom above the welcome text when there is
+// room: full size during a scan, compact while a saved scan opens or when the
+// full one doesn't fit, and full size standing still when no scan is loaded,
+// because that screen redraws once a second.
 func (m *tuiModel) welcomeLogo(room int, now time.Time) []string {
 	const indent = 3 // welcome's two-space margin plus fit's last column
-	full := m.width >= logoWidth+indent && room >= 12
-	compact := m.width >= swishWidth+indent && room >= 5
-	var logo *logoCanvas
+	fits := func(b *logoBake) bool { return m.width >= b.Cols+indent && room > b.Rows }
+	full, compact := logoAnimation("full", themeDark), logoAnimation("compact", themeDark)
+	var lines []string
 	switch {
-	case m.scanning && full:
-		logo = logoSweep(logoFrame(m.scanStarted, now))
+	case m.scanning && fits(full):
+		lines = full.frame(logoFrame(m.scanStarted, now))
 	case m.scanning || m.loading != "":
-		if compact {
-			logo = logoSwish(int(now.UnixMilli() / logoFrameTime.Milliseconds()))
+		if fits(compact) {
+			lines = compact.frame(int(now.UnixMilli() / logoFrameTime.Milliseconds()))
 		}
-	case full:
-		logo = logoSweep(0)
+	case fits(full):
+		lines = full.frame(0)
 	}
-	if logo == nil {
+	if lines == nil {
 		return nil
 	}
-	return append(logo.styled(), "")
+	return append(lines, "")
 }
 
 var tuiHelp = []string{

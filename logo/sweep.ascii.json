@@ -1,0 +1,470 @@
+{
+ "v": 1,
+ "name": "Broomstick sweep",
+ "source": {
+  "kind": "world",
+  "world": {
+   "name": "Broomstick sweep",
+   "duration": 2,
+   "fit": 1,
+   "camera": {
+    "rot": [
+     0,
+     0,
+     0
+    ],
+    "zoom": 1,
+    "fov": 0,
+    "pan": [
+     0,
+     0
+    ],
+    "anim": []
+   },
+   "fields": [],
+   "objects": [
+    {
+     "name": "Floor",
+     "geom": {
+      "kind": "flat",
+      "type": "rect",
+      "bevel": 0,
+      "round": 0
+     },
+     "pos": [
+      0,
+      -0.95,
+      -0.3
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      3.6,
+      0.04,
+      1
+     ],
+     "color": "#4b5066",
+     "shadow": "#2a2d38",
+     "charset": " _",
+     "emissive": 1,
+     "anim": []
+    },
+    {
+     "name": "Dust",
+     "geom": {
+      "kind": "particles",
+      "type": "dust",
+      "count": 30,
+      "speed": 0,
+      "seed": 7
+     },
+     "pos": [
+      0,
+      -0.78,
+      -0.1
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      2.4,
+      0.3,
+      0.3
+     ],
+     "color": "#a9adbd",
+     "shadow": "#3a3f52",
+     "charset": " .,'`",
+     "emissive": 0.5,
+     "anim": []
+    },
+    {
+     "name": "Pile",
+     "geom": {
+      "kind": "shape",
+      "type": "sphere"
+     },
+     "pos": [
+      1.05,
+      -0.93,
+      0
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.45,
+      0.16,
+      0.2
+     ],
+     "color": "#9a9eb0",
+     "shadow": "#3a3f52",
+     "charset": " .:;",
+     "emissive": 0.3,
+     "anim": [
+      {
+       "type": "pulse",
+       "amp": 0.12,
+       "speed": 0.5,
+       "phase": 0.35
+      }
+     ]
+    },
+    {
+     "name": "Handle",
+     "geom": {
+      "kind": "sculpt",
+      "scene": {
+       "v": 1,
+       "blend": 0.02,
+       "prims": [
+        {
+         "type": "cylinder",
+         "op": "add",
+         "pos": [
+          0,
+          1.62,
+          0
+         ],
+         "rot": [
+          0,
+          0,
+          0
+         ],
+         "scale": [
+          0.09,
+          1.65,
+          0.09
+         ],
+         "color": "#c08a52"
+        }
+       ],
+       "dabs": []
+      }
+     },
+     "pos": [
+      0,
+      -0.93,
+      0.2
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "color": "#d89a5c",
+     "shadow": "#3d2410",
+     "charset": " .:-=+*#%@",
+     "emissive": 0,
+     "anim": [
+      {
+       "type": "keys",
+       "loop": 2,
+       "ease": "smooth",
+       "keys": [
+        {
+         "t": 0,
+         "pos": [
+          -0.65,
+          0,
+          0
+         ],
+         "rot": [
+          0,
+          0,
+          18
+         ]
+        },
+        {
+         "t": 1.2,
+         "pos": [
+          0.45,
+          0,
+          0
+         ],
+         "rot": [
+          0,
+          0,
+          30
+         ]
+        },
+        {
+         "t": 1.6,
+         "pos": [
+          0,
+          0.1,
+          0
+         ],
+         "rot": [
+          0,
+          0,
+          8
+         ]
+        },
+        {
+         "t": 2,
+         "pos": [
+          -0.65,
+          0,
+          0
+         ],
+         "rot": [
+          0,
+          0,
+          18
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Binding",
+     "geom": {
+      "kind": "sculpt",
+      "scene": {
+       "v": 1,
+       "blend": 0.02,
+       "prims": [
+        {
+         "type": "cylinder",
+         "op": "add",
+         "pos": [
+          0,
+          0.76,
+          0
+         ],
+         "rot": [
+          0,
+          0,
+          0
+         ],
+         "scale": [
+          0.2,
+          0.12,
+          0.2
+         ],
+         "color": "#d0463a"
+        }
+       ],
+       "dabs": []
+      }
+     },
+     "pos": [
+      0,
+      -0.93,
+      0.2
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "color": "#e0584a",
+     "shadow": "#4a1410",
+     "charset": " .:-=+*#%@",
+     "emissive": 0,
+     "anim": [
+      {
+       "type": "keys",
+       "loop": 2,
+       "ease": "smooth",
+       "keys": [
+        {
+         "t": 0,
+         "pos": [
+          -0.65,
+          0,
+          0
+         ],
+         "rot": [
+          0,
+          0,
+          18
+         ]
+        },
+        {
+         "t": 1.2,
+         "pos": [
+          0.45,
+          0,
+          0
+         ],
+         "rot": [
+          0,
+          0,
+          30
+         ]
+        },
+        {
+         "t": 1.6,
+         "pos": [
+          0,
+          0.1,
+          0
+         ],
+         "rot": [
+          0,
+          0,
+          8
+         ]
+        },
+        {
+         "t": 2,
+         "pos": [
+          -0.65,
+          0,
+          0
+         ],
+         "rot": [
+          0,
+          0,
+          18
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Bristles",
+     "geom": {
+      "kind": "sculpt",
+      "scene": {
+       "v": 1,
+       "blend": 0.02,
+       "prims": [
+        {
+         "type": "cone",
+         "op": "add",
+         "pos": [
+          0,
+          0.36,
+          0
+         ],
+         "rot": [
+          0,
+          0,
+          0
+         ],
+         "scale": [
+          0.75,
+          0.72,
+          0.25
+         ],
+         "color": "#f2c14e"
+        }
+       ],
+       "dabs": []
+      }
+     },
+     "pos": [
+      0,
+      -0.93,
+      0.2
+     ],
+     "rot": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ],
+     "color": "#f5cd62",
+     "shadow": "#5a3e0c",
+     "charset": " .,;:|!",
+     "emissive": 0,
+     "anim": [
+      {
+       "type": "keys",
+       "loop": 2,
+       "ease": "smooth",
+       "keys": [
+        {
+         "t": 0,
+         "pos": [
+          -0.65,
+          0,
+          0
+         ],
+         "rot": [
+          0,
+          0,
+          18
+         ]
+        },
+        {
+         "t": 1.2,
+         "pos": [
+          0.45,
+          0,
+          0
+         ],
+         "rot": [
+          0,
+          0,
+          30
+         ]
+        },
+        {
+         "t": 1.6,
+         "pos": [
+          0,
+          0.1,
+          0
+         ],
+         "rot": [
+          0,
+          0,
+          8
+         ]
+        },
+        {
+         "t": 2,
+         "pos": [
+          -0.65,
+          0,
+          0
+         ],
+         "rot": [
+          0,
+          0,
+          18
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "config": {
+  "charset": " .:-=+*#%@",
+  "gridDots": false,
+  "intro": 0,
+  "shimmer": 0,
+  "bg": "#16161e",
+  "transparentBg": true,
+  "ambient": 0.35
+ }
+}

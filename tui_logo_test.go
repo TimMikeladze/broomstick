@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,45 +10,31 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-func TestLogoFramesKeepTheirWidth(t *testing.T) {
-	check := func(name string, frame int, c *logoCanvas, width int) {
-		for i, line := range c.plain() {
-			if n := ansi.StringWidth(line); n != width {
-				t.Fatalf("%s frame %d row %d is %d wide, want %d: %q", name, frame, i, n, width, line)
+func TestLogoBakesMatchTheirSize(t *testing.T) {
+	for _, size := range []string{"full", "compact"} {
+		for _, dark := range []bool{true, false} {
+			b := logoAnimation(size, dark)
+			if b.FPS != 10 || len(b.Frames) < 2 {
+				t.Fatalf("%s dark=%v: %d fps, %d frames", size, dark, b.FPS, len(b.Frames))
+			}
+			for i := range b.Frames {
+				lines := b.frame(i)
+				if len(lines) != b.Rows {
+					t.Fatalf("%s frame %d has %d rows, want %d", size, i, len(lines), b.Rows)
+				}
+				for _, line := range lines {
+					if n := ansi.StringWidth(line); n != b.Cols {
+						t.Fatalf("%s frame %d row is %d wide, want %d: %q", size, i, n, b.Cols, line)
+					}
+				}
+			}
+			if strings.Join(b.frame(0), "") == strings.Join(b.frame(len(b.Frames)/2), "") {
+				t.Fatalf("%s frames don't move", size)
+			}
+			if strings.Join(b.frame(len(b.Frames)), "") != strings.Join(b.frame(0), "") {
+				t.Fatalf("%s frames should wrap", size)
 			}
 		}
-		for i, line := range c.styled() {
-			if n := ansi.StringWidth(line); n > width {
-				t.Fatalf("%s frame %d styled row %d is %d wide", name, frame, i, n)
-			}
-		}
-	}
-	for f := range sweepCycle {
-		check("sweep", f, logoSweep(f), logoWidth)
-	}
-	for f := range 12 {
-		check("swish", f, logoSwish(f), swishWidth)
-	}
-	if word := logoWordLines(); len(word[0]) != logoWidth {
-		t.Fatalf("wordmark is %d wide, want %d", len(word[0]), logoWidth)
-	}
-}
-
-func TestLogoSweepClearsTheFloor(t *testing.T) {
-	floor := func(f int) string { return logoSweep(f).plain()[9] }
-	dusty := strings.Count(floor(0), ".")
-	if dusty == 0 || logoSweep(0).plain()[5] != strings.Repeat(" ", logoWidth) {
-		t.Fatalf("frame 0 should be a dusty floor with no broom:\n%s", strings.Join(logoSweep(0).plain(), "\n"))
-	}
-	mid := logoSweep(30).plain()
-	if !strings.Contains(mid[5], "o") || !strings.Contains(mid[9], "/") {
-		t.Fatalf("frame 30 should show the broom:\n%s", strings.Join(mid, "\n"))
-	}
-	if left := strings.TrimSpace(floor(30)[:20]); left != "" {
-		t.Fatalf("floor behind the broom should be clean, got %q", left)
-	}
-	if floor(sweepCycle-1) != floor(0) || logoSweep(sweepCycle).plain()[9] != floor(0) {
-		t.Fatal("the dust should settle back to the starting floor before the cycle repeats")
 	}
 }
 
@@ -61,22 +46,23 @@ func welcomeModel(t *testing.T, width, height int) *tuiModel {
 }
 
 func TestWelcomeLogoFitsTheTerminal(t *testing.T) {
-	wordmark := logoWordLines()[3]
+	full, compact := logoAnimation("full", true), logoAnimation("compact", true)
 	for _, tc := range []struct {
-		width, height  int
-		scanning, word bool
-		loading        string
-		broom          bool
+		width, height int
+		scanning      bool
+		loading       string
+		want          *logoBake
 	}{
-		{width: 120, height: 32, scanning: true, word: true, broom: true},
-		{width: 120, height: 32, word: true},
-		{width: 120, height: 32, loading: "Opening the latest saved scan", broom: true},
-		{width: 46, height: 20, scanning: true, broom: true},
+		{width: 120, height: 32, scanning: true, want: full},
+		{width: 120, height: 32, want: full},
+		{width: 120, height: 32, loading: "Opening the latest saved scan", want: compact},
+		{width: 80, height: 24, scanning: true, want: compact},
 		{width: 42, height: 11, scanning: true},
 	} {
 		m := welcomeModel(t, tc.width, tc.height)
-		m.scanning, m.scanStarted, m.loading = tc.scanning, time.Now().Add(-3*time.Second), tc.loading
-		lines := strings.Split(ansi.Strip(m.render()), "\n")
+		m.scanning, m.scanStarted, m.loading = tc.scanning, time.Now().Add(-1500*time.Millisecond), tc.loading
+		out := m.render()
+		lines := strings.Split(ansi.Strip(out), "\n")
 		if len(lines) > tc.height {
 			t.Errorf("%dx%d renders %d lines", tc.width, tc.height, len(lines))
 		}
@@ -86,19 +72,26 @@ func TestWelcomeLogoFitsTheTerminal(t *testing.T) {
 			}
 		}
 		got := strings.Join(lines, "\n")
-		if has := strings.Contains(got, wordmark); has != tc.word {
-			t.Errorf("%dx%d scanning=%v wordmark shown=%v:\n%s", tc.width, tc.height, tc.scanning, has, got)
-		}
 		if tc.scanning && !strings.Contains(got, "Scanning /example") {
 			t.Errorf("%dx%d lost the scan progress:\n%s", tc.width, tc.height, got)
 		}
-		broom := slices.ContainsFunc(lines, func(l string) bool {
-			// Bristles in every pose; the wordmark has none of these.
-			return strings.Contains(l, `/|||\`) || strings.Contains(l, "////") || strings.Contains(l, "//'//") ||
-				strings.Contains(l, `\\\\`)
-		})
-		if broom != tc.broom {
-			t.Errorf("%dx%d broom shown=%v:\n%s", tc.width, tc.height, broom, got)
+		if drawn := drawnLogo(lines, full, compact); drawn != tc.want {
+			t.Errorf("%dx%d drew the wrong logo:\n%s", tc.width, tc.height, got)
 		}
 	}
+}
+
+// drawnLogo reports which bake's floor row, from any frame, is on screen.
+func drawnLogo(lines []string, bakes ...*logoBake) *logoBake {
+	for _, b := range bakes {
+		for i := range b.Frames {
+			floor := strings.TrimSpace(ansi.Strip(b.frame(i)[b.Rows-1]))
+			for _, line := range lines {
+				if strings.TrimSpace(line) == floor {
+					return b
+				}
+			}
+		}
+	}
+	return nil
 }
