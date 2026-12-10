@@ -13,6 +13,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 )
 
 type tuiTab int
@@ -110,6 +111,12 @@ type tuiModel struct {
 	chartMap                                *treemapGrid
 	chartNodes                              []treemapNode
 	chartTotal                              int64
+	// The pointer's cell in the treemap grid while it hovers over the map.
+	hoverX, hoverY int
+	hovering       bool
+	// plainColor is set when the terminal shows no color, so treemap
+	// gutters fall back to box-drawing rules.
+	plainColor bool
 }
 
 type tuiLoaded struct {
@@ -300,6 +307,10 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.chartClick(tea.Mouse(msg))
 	case tea.MouseWheelMsg:
 		m.chartWheel(tea.Mouse(msg))
+	case tea.MouseMotionMsg:
+		m.chartHover(tea.Mouse(msg))
+	case tea.ColorProfileMsg:
+		m.plainColor = msg.Profile <= colorprofile.Ascii
 	case tea.PasteMsg:
 		switch {
 		case m.palette != nil:

@@ -14,7 +14,7 @@ Nine tabs, the first eight in the order of a cleanup session. The bar fits 80 co
 | `4` | Cleanup | Candidates with action and age columns, reclaimable total in the title |
 | `5` | Queue | Paths marked for deletion with count and size in the title, tab label and confirmation |
 | `6` | Growth | Directory changes since a baseline, colored by direction |
-| `7` | Charts | Unchanged charts and treemap |
+| `7` | Charts | Unchanged charts; the treemap is restyled in [Treemap polish](treemap-polish.md) |
 | `8` | Disk | APFS volumes, snapshots and open unlinked files above the scan issues table |
 | `9` | Agents | Folders kept by coding agents, largest first (see [Agents tab](agents-tab.md)) |
 

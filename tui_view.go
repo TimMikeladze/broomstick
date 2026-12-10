@@ -15,9 +15,10 @@ import (
 func (m *tuiModel) View() tea.View {
 	view := tea.NewView(m.render())
 	view.AltScreen = true
-	// Mouse reporting only on Charts, so other views keep text selection.
+	// Mouse reporting only on the treemap, so other views keep text
+	// selection. All motion, so hovering a box names it.
 	if m.mapView() && !m.help && !m.pickingBaseline && m.pendingRemoval == nil && m.palette == nil {
-		view.MouseMode = tea.MouseModeCellMotion
+		view.MouseMode = tea.MouseModeAllMotion
 	}
 	view.WindowTitle = "Broomstick"
 	return view
@@ -1165,6 +1166,7 @@ var tuiHelp = []string{
 	"                  In Find, expand or collapse a result marked ▸",
 	"Backspace         Parent folder; in Find, the parent result",
 	"t                 Browse as a list or a treemap",
+	"                  In the treemap, hover names a box, click opens it",
 	"p                 Show a file in its folder",
 	"# Mark and delete",
 	"Space             Mark or unmark",

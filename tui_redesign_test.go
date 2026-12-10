@@ -163,7 +163,7 @@ func TestTUIBrowseTreemapMode(t *testing.T) {
 	m.direct[m.root], m.direct[app] = nil, []item{{Path: video, Size: bytesUsed{Allocated: 250}}}
 	press(m, '2', "2")
 	press(m, 't', "t")
-	if !m.mapView() || m.View().MouseMode != tea.MouseModeCellMotion {
+	if !m.mapView() || m.View().MouseMode != tea.MouseModeAllMotion {
 		t.Fatal("t did not switch Browse to the treemap with mouse reporting")
 	}
 	got := ansi.Strip(m.render())

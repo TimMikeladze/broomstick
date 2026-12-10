@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -158,7 +159,7 @@ func TestTUIChartsDropDeletedPaths(t *testing.T) {
 
 func TestTreemapNestsAndCollapsesFolders(t *testing.T) {
 	m := chartsFixture(t)
-	nodes := m.treemapNodes("/example", 1_000, len(chartPalette), true)
+	nodes := m.treemapNodes("/example", 1_000, len(treemapFills), true)
 	if len(nodes) != 3 || nodes[0].name != "dev/app/" || nodes[1].name != "old/" || nodes[2].tone != toneFiles {
 		t.Fatalf("nodes %+v", nodes)
 	}
@@ -172,16 +173,67 @@ func TestTreemapNestsAndCollapsesFolders(t *testing.T) {
 	if strings.Join(names, ",") != "src/,vendor/,Rest" || sum != 600 {
 		t.Fatalf("dev/app/ children %v sum %d", names, sum)
 	}
-	_, lines := m.treemap(nodes, 0, 0)
+	g, lines := m.treemap(nodes, 0, 0, 1_000)
 	text := ansi.Strip(strings.Join(lines, "\n"))
-	for _, want := range []string{"dev/app/ 600 B", "src/", "old/", "┴"} {
+	// dev/app/ holds nested boxes, so it gets a header row with its size and
+	// share. Gutters are half blocks, not box-drawing rules.
+	if !regexp.MustCompile(`dev/app/ +600 B  60%`).MatchString(text) {
+		t.Errorf("treemap missing the dev/app/ header:\n%s", text)
+	}
+	for _, want := range []string{"src/", "old/", "▀"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("treemap missing %q:\n%s", want, text)
 		}
 	}
+	if strings.ContainsAny(text, "┴┬┼│─") {
+		t.Errorf("colored treemap drew box rules:\n%s", text)
+	}
 	for _, line := range lines {
 		if w := ansi.StringWidth(line); w != m.width-1 {
 			t.Fatalf("treemap row is %d cells, want %d", w, m.width-1)
+		}
+	}
+	// Nested boxes stop at their container, so two gutters never sit side
+	// by side, and every cell is a gutter or part of a box.
+	for y, row := range g.cells {
+		for x, c := range row {
+			if !c.gutter && c.box < 0 {
+				t.Fatalf("cell %d,%d belongs to no box", x, y)
+			}
+			if x > 0 && c.gutter && c.v && !c.h && row[x-1].gutter && row[x-1].v && !row[x-1].h {
+				t.Fatalf("double gutter at %d,%d", x, y)
+			}
+		}
+	}
+
+	// Without color, gutters fall back to rules that join.
+	m.plainColor = true
+	_, lines = m.treemap(nodes, 0, 0, 1_000)
+	if text := ansi.Strip(strings.Join(lines, "\n")); !strings.Contains(text, "┴") {
+		t.Errorf("plain treemap missing joined rules:\n%s", text)
+	}
+}
+
+func TestTreemapLabelsFit(t *testing.T) {
+	for _, c := range []struct {
+		width int
+		want  string
+	}{{9, "3.50 GB"}, {6, "3.5 GB"}, {4, "3.5G"}, {2, "4G"}, {1, ""}} {
+		if got := fitSize(3_504_000_000, c.width); got != c.want {
+			t.Errorf("fitSize(3.5 GB, %d) = %q, want %q", c.width, got, c.want)
+		}
+	}
+	// Every fill, and every shade a nested box gets, keeps white text at
+	// WCAG AA.
+	for _, fill := range treemapFills {
+		for rank := range 9 {
+			c := childFill(fill, rank)
+			if ratio := 1.05 / (luminance(c) + .05); ratio < 4.5 || textOn(c) != "#ffffff" {
+				t.Errorf("%s rank %d is %s with contrast %.2f", fill, rank, c, ratio)
+			}
+		}
+		if ratio := 1.05 / (luminance(fill) + .05); ratio < 4.5 {
+			t.Errorf("fill %s contrast %.2f", fill, ratio)
 		}
 	}
 }
@@ -202,8 +254,8 @@ func TestSquarifyCoversTheRectangle(t *testing.T) {
 
 func TestTUIChartsTreemapIsExplorable(t *testing.T) {
 	m := chartsFixture(t)
-	if v := m.View(); v.MouseMode != tea.MouseModeCellMotion {
-		t.Fatal("Charts should report mouse clicks")
+	if v := m.View(); v.MouseMode != tea.MouseModeAllMotion {
+		t.Fatal("Charts should report mouse clicks and motion")
 	}
 	press(m, 'j', "j")
 	if m.chartSel != 1 || m.chartNodes[1].path != "/example/old" {
@@ -227,7 +279,11 @@ func TestTUIChartsTreemapIsExplorable(t *testing.T) {
 	// first row sits below the screen header and the chart lines above it.
 	m.textLines()
 	y := len(m.layout().header) + m.chartMapLine - m.textOffset + 1
-	cell, _ := m.chartMap.at(0, 1)
+	// Column 0 is the map's left gutter.
+	if cell, _ := m.chartMap.at(0, 1); !cell.gutter || cell.top >= 0 {
+		t.Fatalf("column 0 is %+v, want the left gutter", cell)
+	}
+	cell, _ := m.chartMap.at(1, 1)
 	if cell.path != "/example/dev/app/src" {
 		t.Fatalf("cell under the first nested box is %q", cell.path)
 	}
@@ -239,6 +295,29 @@ func TestTUIChartsTreemapIsExplorable(t *testing.T) {
 	m.Update(tea.MouseClickMsg{X: 2, Y: y, Button: tea.MouseRight})
 	if m.path != "/example/dev/app" {
 		t.Fatalf("right click went to %s", m.path)
+	}
+
+	// Hovering names the box under the pointer in the detail line, not the
+	// selected one, and leaving the map goes back to the selection.
+	m.textLines()
+	hx, hy := -1, -1
+	for y, row := range m.chartMap.cells {
+		for x, c := range row {
+			if hx < 0 && c.path == "/example/dev/app/vendor" && !c.gutter {
+				hx, hy = x, y
+			}
+		}
+	}
+	top := len(m.layout().header) + m.chartMapLine - m.textOffset
+	m.Update(tea.MouseMotionMsg{X: hx + 1, Y: top + hy})
+	m.render()
+	if first, _ := m.chartDetail(); !strings.Contains(first, "~/dev/app/vendor/ · 200 B") {
+		t.Fatalf("hover detail %q", first)
+	}
+	m.Update(tea.MouseMotionMsg{X: 2, Y: 0})
+	m.render()
+	if first, _ := m.chartDetail(); m.hovering || strings.Contains(first, "vendor/") {
+		t.Fatalf("detail kept the hover after leaving the map: %q", first)
 	}
 
 	press(m, '1', "1")

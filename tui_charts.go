@@ -274,7 +274,7 @@ func (m *tuiModel) folderMap(fill int) []string {
 		}
 		total = siblings[i].Size.Allocated
 	}
-	nodes := m.treemapNodes(m.path, total, len(chartPalette), true)
+	nodes := m.treemapNodes(m.path, total, len(treemapFills), true)
 	if fill > 0 {
 		nodes = m.withFileBoxes(nodes, total)
 	}
@@ -288,7 +288,7 @@ func (m *tuiModel) folderMap(fill int) []string {
 	}
 	m.chartSel = max(0, min(m.chartSel, len(nodes)-1))
 	m.chartNodes, m.chartTotal = nodes, total
-	labelWidth, barWidth := m.chartWidths()
+	_, barWidth := m.chartWidths()
 	var lines []string
 	height, legend := 0, true
 	if fill > 0 {
@@ -300,24 +300,34 @@ func (m *tuiModel) folderMap(fill int) []string {
 	} else {
 		lines = append(lines, m.chartTitle("Folders in "+shortPath(m.path, r.Home)))
 	}
-	grid, rows := m.treemap(nodes, m.chartSel, height)
+	grid, rows := m.treemap(nodes, m.chartSel, height, total)
 	m.chartMap, m.chartMapLine, m.chartLegendLine = grid, len(lines), len(lines)+len(rows)
 	lines = append(lines, rows...)
 	if !legend {
 		return lines
 	}
+	barWidth = min(barWidth, 24)
+	nameWidth := max(10, m.width-1-barWidth-22)
 	for i, n := range nodes {
 		key := n.style().Render("█")
 		if n.tone == toneFiles {
 			key = mutedStyle.Render("░")
 		}
-		name := padRight(tailFit(display(n.name), labelWidth+barWidth-2), labelWidth+barWidth-2)
+		name := padRight(tailFit(display(n.name), nameWidth), nameWidth)
+		share := 0.0
+		if total > 0 {
+			share = float64(n.value) / float64(total)
+		}
+		bar := ""
+		if barWidth >= 4 {
+			bar = meterBar(share, barWidth, n.style()) + " "
+		}
 		values := fmt.Sprintf("%10s %5s", humanBytes(n.value), sharePercent(n.value, total))
 		if i == m.chartSel {
-			lines = append(lines, m.fitStyled("› "+key+activeStyle.Render(" "+name+values)))
+			lines = append(lines, m.fitStyled("› "+key+activeStyle.Render(" "+name)+" "+bar+activeStyle.Render(values)))
 			continue
 		}
-		lines = append(lines, m.fitStyled("  "+key+" "+name+values))
+		lines = append(lines, m.fitStyled("  "+key+" "+name+" "+bar+values))
 	}
 	return lines
 }
@@ -512,7 +522,7 @@ func (m *tuiModel) chartCell(mouse tea.Mouse) (treemapCell, bool) {
 		return treemapCell{}, false
 	}
 	m.textLines()
-	return m.chartMap.at(mouse.X-2, line-m.chartMapLine)
+	return m.chartMap.at(mouse.X-1, line-m.chartMapLine)
 }
 
 // chartClick opens the deepest folder under a left click. A box without a
@@ -534,6 +544,18 @@ func (m *tuiModel) chartClick(mouse tea.Mouse) tea.Cmd {
 	return m.chartOpen(cell.path)
 }
 
+// chartHover tracks the pointer over the treemap. The box under it is
+// lightened and named in the detail line.
+func (m *tuiModel) chartHover(mouse tea.Mouse) {
+	cell, ok := m.chartCell(mouse)
+	if !ok || cell.box < 0 {
+		m.hovering = false
+		return
+	}
+	line := mouse.Y - len(m.layout().header) + m.textOffset
+	m.hoverX, m.hoverY, m.hovering = mouse.X-1, line-m.chartMapLine, true
+}
+
 func (m *tuiModel) chartWheel(mouse tea.Mouse) {
 	if !m.mapView() {
 		return
@@ -548,6 +570,17 @@ func (m *tuiModel) chartWheel(mouse tea.Mouse) {
 }
 
 func (m *tuiModel) chartDetail() (string, string) {
+	if b, ok := m.hoveredBox(); ok {
+		name := b.name
+		if b.own {
+			name = shortPath(b.path, m.report.Home)
+			if !m.isBrowseFile(b.path) {
+				name += "/"
+			}
+		}
+		first := name + " · " + humanBytes(b.value) + " · " + sharePercent(b.value, m.chartTotal)
+		return m.fit(first), m.fit("Click open · right click up")
+	}
 	if m.chartSel >= len(m.chartNodes) {
 		return "", ""
 	}
@@ -566,6 +599,15 @@ func (m *tuiModel) chartDetail() (string, string) {
 		second += " · t list"
 	}
 	return m.fit(first), m.fit(second)
+}
+
+// hoveredBox is the drawn box under the pointer.
+func (m *tuiModel) hoveredBox() (treemapBox, bool) {
+	g := m.chartMap
+	if !m.hovering || g == nil || g.hover < 0 || g.hover >= len(g.boxes) {
+		return treemapBox{}, false
+	}
+	return g.boxes[g.hover], true
 }
 
 // mapView reports whether the body is a treemap: Charts, or Browse in

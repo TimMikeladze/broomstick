@@ -5,15 +5,21 @@ import (
 	"math"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
-// Treemap fills, the dark steps of the chart palette so white labels stay
-// readable. The order matches chartPalette, so the size list doubles as a key.
-var treemapFills = []string{"#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef"}
+// Treemap fills, the chart palette's hues darkened until white text on them
+// clears WCAG AA (4.5:1), then six more hues so up to thirteen folders get
+// their own color before the rest fold into "Other". The first seven keep
+// the chart palette's order. The legend swatches use the same fills.
+var treemapFills = []string{
+	"#1373dc", "#c55116", "#00846b", "#9e6b04", "#dc2671", "#08881c", "#755eea",
+	"#cf2e3e", "#0b7a96", "#a33dc2", "#6e7d0c", "#8f5a3c", "#56688a",
+}
 
 const (
 	toneOther = -1
@@ -31,18 +37,81 @@ type treemapNode struct {
 func (n treemapNode) fill() string {
 	switch n.tone {
 	case toneOther:
-		return "#5c5c5c"
+		return treemapOther
 	case toneFiles, toneRest:
-		return "#383838"
+		return treemapFiles
 	}
 	return treemapFills[n.tone]
 }
 
 func (n treemapNode) style() lipgloss.Style {
-	if n.tone >= 0 {
-		return chartPalette[n.tone]
+	return lipgloss.NewStyle().Foreground(lipgloss.Color(n.fill()))
+}
+
+// childShifts turn a folder's hue a little for each nested box in size
+// order, so neighbors differ while staying in the parent's family.
+var childShifts = []float64{0, 14, -14, 26, -26, 7, -7, 20, -20}
+
+// childFill is the fill of the rank-th nested box in a folder of color
+// parent: the hue shifted, then darkened until white text clears 4.5:1.
+func childFill(parent string, rank int) string {
+	h, s, l := rgbToHSL(hexRGB(parent))
+	h = math.Mod(h+childShifts[rank%len(childShifts)]+360, 360)
+	// Capped saturation keeps shifted blues from turning electric.
+	s, l = min(s, .62), min(l+.03*float64(rank%3), .7)
+	for {
+		c := hslToHex(h, s, l)
+		if 1.05/(luminance(c)+.05) >= 4.5 || l <= .15 {
+			return c
+		}
+		l -= .01
 	}
-	return mutedStyle
+}
+
+func rgbToHSL(c [3]float64) (h, s, l float64) {
+	r, g, b := c[0]/255, c[1]/255, c[2]/255
+	hi, lo := max(r, g, b), min(r, g, b)
+	l = (hi + lo) / 2
+	if hi == lo {
+		return 0, 0, l
+	}
+	d := hi - lo
+	if l > .5 {
+		s = d / (2 - hi - lo)
+	} else {
+		s = d / (hi + lo)
+	}
+	switch hi {
+	case r:
+		h = math.Mod((g-b)/d+6, 6)
+	case g:
+		h = (b-r)/d + 2
+	default:
+		h = (r-g)/d + 4
+	}
+	return h * 60, s, l
+}
+
+func hslToHex(h, s, l float64) string {
+	c := (1 - math.Abs(2*l-1)) * s
+	x := c * (1 - math.Abs(math.Mod(h/60, 2)-1))
+	m := l - c/2
+	var r, g, b float64
+	switch {
+	case h < 60:
+		r, g = c, x
+	case h < 120:
+		r, g = x, c
+	case h < 180:
+		g, b = c, x
+	case h < 240:
+		g, b = x, c
+	case h < 300:
+		r, b = x, c
+	default:
+		r, b = c, x
+	}
+	return fmt.Sprintf("#%02x%02x%02x", int(math.Round((r+m)*255)), int(math.Round((g+m)*255)), int(math.Round((b+m)*255)))
 }
 
 // treemapNodes lists the subfolders of path, largest first, folding folders
@@ -198,46 +267,89 @@ func squarify(values []int64, r frect) []frect {
 }
 
 type treemapCell struct {
-	text                  string
-	bg                    string
-	bold, title, selected bool
-	line, h, v            bool
-	top                   int
-	path                  string
+	text          string
+	bg, fg        string
+	bold, reverse bool
+	// gutter marks the right column and bottom row each box gives up to
+	// separate it from its neighbors. h and v say which way the gutter runs,
+	// for the box-drawing fallback without color.
+	gutter, h, v bool
+	top          int
+	path         string
+	box          int
+}
+
+// treemapBox is one drawn box, for hover details.
+type treemapBox struct {
+	name, path string
+	value      int64
+	top        int
+	// own is false for "Rest" and "Other", whose path is their parent's.
+	own bool
 }
 
 type treemapGrid struct {
 	cells         [][]treemapCell
 	width, height int
+	boxes         []treemapBox
+	// tops holds each top-level box's outer rectangle, gutters included.
+	tops  map[int][4]int
+	total int64
+	hover int
 }
 
-// box fills a rectangle and draws its right and bottom edges, so adjacent
-// boxes share one rule. Returns the interior.
-func (g *treemapGrid) box(x0, y0, x1, y1 int, bg string, top int, path string, selected bool) (int, int, int, int) {
+// Colors for boxes that are not one folder, and for gutters drawn on a
+// colored fill.
+const (
+	treemapOther = "#4a4e5a"
+	treemapFiles = "#363943"
+	treemapDark  = "#16171d"
+)
+
+// treemapSelect is the frame and header of the selected box, chosen to stand
+// out against the terminal background.
+func treemapSelect() string {
+	if themeDark {
+		return "#eef0f6"
+	}
+	return "#1d2130"
+}
+
+// box fills a rectangle and gives up its right column and bottom row as a
+// gutter. right or bottom is false on a side shared with the container, so
+// nested gutters never double up with the parent's. Returns the interior.
+func (g *treemapGrid) box(x0, y0, x1, y1 int, right, bottom bool, bg, gutter string, cell treemapCell) (int, int, int, int) {
+	cell.text, cell.bg = " ", bg
 	for y := y0; y < y1; y++ {
 		for x := x0; x < x1; x++ {
-			g.cells[y][x] = treemapCell{text: " ", bg: bg, top: top, path: path, selected: selected}
+			g.cells[y][x] = cell
 		}
 	}
-	if x1-x0 >= 2 {
+	edge := cell
+	edge.bg, edge.gutter = gutter, true
+	end := x1
+	if right && x1-x0 >= 2 {
 		for y := y0; y < y1; y++ {
-			c := &g.cells[y][x1-1]
-			c.line, c.v = true, true
+			c := edge
+			c.v = true
+			g.cells[y][x1-1] = c
 		}
 		x1--
 	}
-	if y1-y0 >= 2 {
-		for x := x0; x < x1+1 && x < g.width; x++ {
-			c := &g.cells[y1-1][x]
-			c.line, c.h = true, true
+	if bottom && y1-y0 >= 2 {
+		for x := x0; x < end; x++ {
+			c := edge
+			c.h, c.v = true, g.cells[y1-1][x].v
+			g.cells[y1-1][x] = c
 		}
 		y1--
 	}
 	return x0, y0, x1, y1
 }
 
-func (g *treemapGrid) label(x0, y, x1 int, text string, bold, title bool) {
-	if y < 0 || y >= g.height || x1-x0 < 3 {
+// label writes text from x0, leaving it out when fewer than three cells fit.
+func (g *treemapGrid) label(x0, y, x1 int, text, fg string, bold bool) {
+	if y < 0 || y >= g.height || x1-x0 < 3 || text == "" {
 		return
 	}
 	text = ansi.Truncate(text, x1-x0, "…")
@@ -246,7 +358,7 @@ func (g *treemapGrid) label(x0, y, x1 int, text string, bold, title bool) {
 		if x >= x1 {
 			break
 		}
-		g.cells[y][x].text, g.cells[y][x].bold, g.cells[y][x].title = string(r), bold, title
+		g.cells[y][x].text, g.cells[y][x].fg, g.cells[y][x].bold = string(r), fg, bold
 		x++
 	}
 }
@@ -258,62 +370,228 @@ func place(r frect) (int, int, int, int) {
 	return int(math.Round(r.x)), int(math.Round(r.y / 2)), int(math.Round(r.x + r.w)), int(math.Round((r.y + r.h) / 2))
 }
 
-// draw lays out nodes in the rectangle. At the top level top is -1 and each
-// node is its own top-level box; nested nodes inherit their parent's index
-// and, without a folder of their own, its path.
-func (g *treemapGrid) draw(nodes []treemapNode, x0, y0, x1, y1, top, selected int, parent string) {
-	values := make([]int64, len(nodes))
-	for i, n := range nodes {
-		values[i] = n.value
+// fitSize shortens a size until it fits width: 3.50 GB, 3.5 GB, 3.5G, 4G.
+func fitSize(n int64, width int) string {
+	full := humanBytes(n)
+	value, unit, ok := strings.Cut(full, " ")
+	options := []string{full}
+	if ok && unit != "B" {
+		f, _ := strconv.ParseFloat(value, 64)
+		short := strings.ToUpper(unit[:1])
+		options = append(options, strconv.FormatFloat(f, 'f', 1, 64)+" "+unit,
+			strconv.FormatFloat(f, 'f', 1, 64)+short, strconv.FormatFloat(f, 'f', 0, 64)+short)
 	}
-	for i, r := range squarify(values, frect{float64(x0), float64(y0 * 2), float64(x1 - x0), float64((y1 - y0) * 2)}) {
-		n := nodes[i]
-		a, b, c, d := place(r)
-		a, b, c, d = max(a, x0), max(b, y0), min(c, x1), min(d, y1)
+	for _, o := range options {
+		if len(o) <= width {
+			return o
+		}
+	}
+	return ""
+}
+
+// draw lays out nodes in the container rectangle. At the top level top is -1,
+// each node is its own top-level box and every box keeps its gutters, so the
+// selection frame has edges on all sides. Nested nodes inherit their
+// parent's index, its hue for "Rest" and, without a folder of their own,
+// its path.
+func (g *treemapGrid) draw(nodes []treemapNode, x0, y0, x1, y1, top int, parent treemapNode) {
+	nested := top >= 0
+	gutter := ""
+	if nested {
+		gutter = mixColor(parent.fill(), treemapDark, .55)
+	}
+	area := frect{float64(x0), float64(y0 * 2), float64(x1 - x0), float64((y1 - y0) * 2)}
+	rects := layoutNodes(nodes, area, x0, y0, x1, y1)
+	// A nested folder too thin for a label reads as a glitch, so it joins
+	// "Rest" and the folder is laid out again.
+	for nested {
+		thin := -1
+		for i, n := range nodes {
+			r := rects[i]
+			if n.tone >= 0 && (r[2]-r[0] < 5 || r[3]-r[1] < 2) {
+				thin = i
+				break
+			}
+		}
+		if thin < 0 {
+			break
+		}
+		nodes = foldInto(nodes, thin)
+		rects = layoutNodes(nodes, area, x0, y0, x1, y1)
+	}
+	for i, n := range nodes {
+		a, b, c, d := rects[i][0], rects[i][1], rects[i][2], rects[i][3]
 		if c <= a || d <= b {
 			continue
 		}
 		index, path := top, n.path
-		if top < 0 {
+		if !nested {
 			index = i
 		}
 		if path == "" {
-			path = parent
+			path = parent.path
 		}
-		ix0, iy0, ix1, iy1 := g.box(a, b, c, d, n.fill(), index, path, index == selected)
-		size := humanBytes(n.value)
-		title := top < 0
+		fill := n.fill()
+		if nested && n.tone >= 0 {
+			fill = childFill(parent.fill(), i)
+		}
+		if n.tone == toneRest {
+			fill = mixColor(parent.fill(), treemapFiles, .72)
+		}
+		g.boxes = append(g.boxes, treemapBox{name: n.name, path: path, value: n.value, top: index, own: n.path != ""})
+		cell := treemapCell{top: index, path: path, box: len(g.boxes) - 1}
+		ix0, iy0, ix1, iy1 := g.box(a, b, c, d, !nested || c < x1, !nested || d < y1, fill, gutter, cell)
+		if !nested {
+			g.tops[index] = [4]int{a, b, c, d}
+		}
+		fg := textOn(fill)
+		dim := mixColor(fg, fill, .22)
+		if n.tone < 0 {
+			fg, dim = mixColor(fg, fill, .15), mixColor(fg, fill, .35)
+		}
+		pad := 0
+		if ix1-ix0 >= 6 {
+			pad = 1
+		}
+		share := ""
+		if !nested && g.total > 0 {
+			share = sharePercent(n.value, g.total)
+		}
 		if len(n.children) > 0 && iy1-iy0 >= 4 && ix1-ix0 >= 12 {
-			g.label(ix0, iy0, ix1, n.name+" "+size, true, title)
-			g.draw(foldSmall(n.children, float64((c-a)*(d-b-1)), 16), a, b+1, c, d, index, selected, n.path)
+			header := mixColor(fill, treemapDark, .32)
+			g.header(ix0, iy0, ix1, header, n.name, n.value, share, pad)
+			g.draw(foldSmall(n.children, float64((ix1-ix0)*(iy1-iy0-1)), 16), ix0, iy0+1, ix1, iy1, index, n)
 			continue
 		}
-		if d-b < 2 || c-a < 2 {
-			continue
-		}
-		if iy1-iy0 >= 2 {
-			g.label(ix0, iy0, ix1, n.name, n.tone >= 0 && len(n.children) > 0, title)
-			g.label(ix0, iy0+1, ix1, size, false, false)
-		} else {
-			g.label(ix0, iy0, ix1, n.name+" "+size, false, title)
+		w := ix1 - ix0 - pad
+		bold := n.tone >= 0
+		switch {
+		case iy1-iy0 >= 2:
+			g.label(ix0+pad, iy0, ix1, n.name, fg, bold)
+			size := fitSize(n.value, w)
+			if share != "" && len(size+" · "+share) <= w {
+				size += " · " + share
+			}
+			g.label(ix0+pad, iy0+1, ix1, size, dim, false)
+		case iy1-iy0 == 1:
+			text := n.name
+			if size := fitSize(n.value, w-ansi.StringWidth(n.name)-1); size != "" {
+				text += " " + size
+			}
+			g.label(ix0+pad, iy0, ix1, text, fg, bold)
 		}
 	}
 }
 
-// joins picks box-drawing glyphs so rules meet as ┬ ┴ ├ ┤ ┼ instead of
-// overlapping. Rules never sit side by side, because every box keeps at
-// least one interior cell before its edge.
+// layoutNodes squarifies nodes into area and snaps each rectangle to whole
+// cells inside the container.
+func layoutNodes(nodes []treemapNode, area frect, x0, y0, x1, y1 int) [][4]int {
+	values := make([]int64, len(nodes))
+	for i, n := range nodes {
+		values[i] = n.value
+	}
+	var out [][4]int
+	for _, r := range squarify(values, area) {
+		a, b, c, d := place(r)
+		out = append(out, [4]int{max(a, x0), max(b, y0), min(c, x1), min(d, y1)})
+	}
+	return out
+}
+
+// foldInto moves node i into the trailing "Rest", adding one if missing.
+func foldInto(nodes []treemapNode, i int) []treemapNode {
+	n := nodes[i]
+	nodes = slices.Delete(slices.Clone(nodes), i, i+1)
+	if last := len(nodes) - 1; last >= 0 && nodes[last].tone == toneRest {
+		nodes[last].value += n.value
+		return nodes
+	}
+	return append(nodes, treemapNode{name: "Rest", value: n.value, tone: toneRest})
+}
+
+// header draws the title row of a box that holds nested boxes: the name on
+// the left, size and share on the right, both dropped piece by piece when
+// the row is narrow.
+func (g *treemapGrid) header(x0, y, x1 int, bg, name string, value int64, share string, pad int) {
+	for x := x0; x < x1; x++ {
+		g.cells[y][x].bg = bg
+	}
+	fg := textOn(bg)
+	room := x1 - x0 - 2*pad
+	nameWidth := ansi.StringWidth(name)
+	stats := strings.TrimSpace(humanBytes(value) + "  " + share)
+	if nameWidth+2+len(stats) > room {
+		stats = humanBytes(value)
+	}
+	if nameWidth+2+len(stats) > room {
+		stats = fitSize(value, max(0, room-nameWidth-2))
+	}
+	if stats == "" && room >= 12 {
+		// Keep a short size and truncate the name instead.
+		stats = fitSize(value, 5)
+	}
+	if stats == "" {
+		g.label(x0+pad, y, x1-pad, name, fg, true)
+		return
+	}
+	g.label(x0+pad, y, x1-pad-len(stats)-1, name, fg, true)
+	g.label(x1-pad-len(stats), y, x1-pad, stats, mixColor(fg, bg, .15), false)
+}
+
+// frame paints the selected top-level box's gutters, the left neighbor's
+// gutter that borders it and its header row in the selection color.
+func (g *treemapGrid) frame(selected int, plain bool) {
+	r, ok := g.tops[selected]
+	if !ok {
+		return
+	}
+	a, b, c, d := r[0], r[1], r[2], r[3]
+	if plain {
+		// Without color the header row is shown in reverse video.
+		for x := a; x < c-1; x++ {
+			if !g.cells[b][x].gutter {
+				g.cells[b][x].reverse, g.cells[b][x].bold = true, true
+			}
+		}
+		return
+	}
+	sel := treemapSelect()
+	for y := b; y < d; y++ {
+		for _, x := range []int{a - 1, c - 1} {
+			if x >= 0 && g.cells[y][x].gutter {
+				g.cells[y][x].bg = sel
+			}
+		}
+	}
+	for x := max(0, a-1); x < c; x++ {
+		if g.cells[d-1][x].gutter {
+			g.cells[d-1][x].bg = sel
+		}
+	}
+	// The header row, or the label row of a box without one, turns into a
+	// solid bar in the selection color.
+	for x := a; x < c-1; x++ {
+		cell := &g.cells[b][x]
+		if cell.gutter {
+			continue
+		}
+		cell.bg, cell.fg, cell.bold = sel, textOn(sel), true
+	}
+}
+
+// joins picks box-drawing glyphs for gutters when the terminal has no color,
+// so rules meet as ┬ ┴ ├ ┤ ┼ instead of overlapping.
 func (g *treemapGrid) joins() {
 	for y := range g.height {
 		for x := range g.width {
 			c := &g.cells[y][x]
-			if !c.line {
+			if !c.gutter {
 				continue
 			}
-			up := y > 0 && g.cells[y-1][x].line && (c.v || g.cells[y-1][x].v)
-			down := y+1 < g.height && g.cells[y+1][x].line && (c.v || g.cells[y+1][x].v)
-			left := x > 0 && g.cells[y][x-1].line && (c.h || g.cells[y][x-1].h)
-			right := x+1 < g.width && g.cells[y][x+1].line && (c.h || g.cells[y][x+1].h)
+			up := y > 0 && g.cells[y-1][x].gutter && (c.v || g.cells[y-1][x].v)
+			down := y+1 < g.height && g.cells[y+1][x].gutter && (c.v || g.cells[y+1][x].v)
+			left := x > 0 && g.cells[y][x-1].gutter && (c.h || g.cells[y][x-1].h)
+			right := x+1 < g.width && g.cells[y][x+1].gutter && (c.h || g.cells[y][x+1].h)
 			c.text = boxGlyph(up, down, left, right, c.v)
 		}
 	}
@@ -349,64 +627,152 @@ func boxGlyph(up, down, left, right, vertical bool) string {
 	return "─"
 }
 
-// treemap draws nodes as nested boxes whose areas follow allocation. Folder
-// boxes tall enough hold their own subfolders under a header row. The
-// selected top-level box gets white rules and an inverted title. The grid is
-// returned for mouse hit testing.
-func (m *tuiModel) treemap(nodes []treemapNode, selected, height int) (*treemapGrid, []string) {
-	width := m.width - 3
+// treemap draws nodes as nested boxes whose areas follow allocation, with
+// total as the base for shares. Folder boxes tall enough hold their own
+// subfolders under a header row. Boxes are separated by gutters: the
+// terminal background between top-level boxes and a dark shade of the hue
+// inside them. A bottom gutter is the lower half of its row, so it is about
+// as thick as a one-column side gutter. Column 0 is a gutter too, so the
+// selected box is framed on every side. Without color, gutters fall back to
+// box-drawing rules. The grid is returned for mouse hit testing.
+func (m *tuiModel) treemap(nodes []treemapNode, selected, height int, total int64) (*treemapGrid, []string) {
+	width := m.width - 2
 	if height <= 0 {
 		height = max(6, min(22, width/5))
 	}
 	if width < 12 {
 		return nil, nil
 	}
-	g := &treemapGrid{width: width, height: height, cells: make([][]treemapCell, height)}
+	g := &treemapGrid{width: width, height: height, cells: make([][]treemapCell, height), tops: map[int][4]int{}, total: total, hover: -1}
 	for y := range g.cells {
 		g.cells[y] = make([]treemapCell, width)
 		for x := range g.cells[y] {
-			g.cells[y][x] = treemapCell{text: " ", top: -1}
+			g.cells[y][x] = treemapCell{text: " ", top: -1, box: -1}
 		}
+		g.cells[y][0].gutter, g.cells[y][0].v = true, true
 	}
-	g.draw(nodes, 0, 0, width, height, -1, selected, "")
-	g.joins()
+	g.draw(nodes, 1, 0, width, height, -1, treemapNode{})
+	if m.hovering && m.hoverY >= 0 && m.hoverY < height && m.hoverX >= 0 && m.hoverX < width {
+		g.hover = g.cells[m.hoverY][m.hoverX].box
+	}
+	plain := m.plainColor
+	g.frame(selected, plain)
+	if plain {
+		g.joins()
+	}
 	lines := make([]string, 0, height)
-	for _, row := range g.cells {
+	for y, row := range g.cells {
 		var b strings.Builder
-		b.WriteString("  ")
+		b.WriteString(" ")
+		styles := make([]lipgloss.Style, len(row))
+		keys := make([]string, len(row))
+		texts := make([]string, len(row))
+		for x, c := range row {
+			bg, fg, text := g.shown(x, y), c.fg, c.text
+			if fg == "" || bg != c.bg {
+				fg = textOn(bg)
+			}
+			if c.gutter && !plain {
+				text = " "
+				// A bottom gutter keeps the upper half of the cell in the
+				// color above it.
+				if c.h && !c.v && y > 0 {
+					if above := g.shown(x, y-1); above != bg {
+						text, fg = "▀", above
+						if above == "" {
+							text, fg = "▄", bg
+							bg = ""
+						}
+					}
+				}
+			}
+			style := lipgloss.NewStyle()
+			if plain {
+				style = style.Bold(c.bold).Reverse(c.reverse)
+				if c.gutter {
+					style = mutedStyle
+				}
+			} else {
+				if bg != "" {
+					style = style.Background(lipgloss.Color(bg))
+				}
+				if fg != "" {
+					style = style.Foreground(lipgloss.Color(fg))
+				}
+				style = style.Bold(c.bold)
+			}
+			styles[x], texts[x] = style, text
+			keys[x] = bg + "|" + fg + "|" + strconv.FormatBool(c.bold) + strconv.FormatBool(c.reverse) + strconv.FormatBool(plain && c.gutter)
+		}
 		for x := 0; x < len(row); {
 			end := x
 			var run strings.Builder
-			same := func(a, b treemapCell) bool {
-				return a.bg == b.bg && a.bold == b.bold && a.line == b.line && a.selected == b.selected && a.title == b.title
-			}
-			for end < len(row) && same(row[end], row[x]) {
-				run.WriteString(row[end].text)
+			for end < len(row) && keys[end] == keys[x] {
+				run.WriteString(texts[end])
 				end++
 			}
-			style := lipgloss.NewStyle()
-			if row[x].bg != "" {
-				fg := "#ffffff"
-				if row[x].bg == treemapFills[3] {
-					fg = "#0b0b0b"
-				}
-				if row[x].line {
-					fg = "#0b0b0b"
-				}
-				if row[x].selected && row[x].line {
-					fg = "#ffffff"
-				}
-				style = style.Background(lipgloss.Color(row[x].bg)).Foreground(lipgloss.Color(fg)).Bold(row[x].bold || row[x].selected)
-				if row[x].selected && row[x].title {
-					style = style.Reverse(true)
-				}
-			}
-			b.WriteString(style.Render(run.String()))
+			b.WriteString(styles[x].Render(run.String()))
 			x = end
 		}
 		lines = append(lines, b.String())
 	}
 	return g, lines
+}
+
+// shown is the background a cell is drawn with, after hover.
+func (g *treemapGrid) shown(x, y int) string {
+	c := g.cells[y][x]
+	if g.hover >= 0 && c.box == g.hover && !c.gutter {
+		return mixColor(c.bg, "#ffffff", .14)
+	}
+	return c.bg
+}
+
+// mixColor blends two #rrggbb colors, t of the way from a to b. An empty
+// color is the terminal's own and is returned unchanged.
+func mixColor(a, b string, t float64) string {
+	if a == "" || b == "" {
+		return a
+	}
+	pa, pb := hexRGB(a), hexRGB(b)
+	var out [3]int
+	for i := range out {
+		out[i] = int(math.Round(pa[i] + (pb[i]-pa[i])*t))
+	}
+	return fmt.Sprintf("#%02x%02x%02x", out[0], out[1], out[2])
+}
+
+func hexRGB(c string) [3]float64 {
+	var r, g, b int
+	fmt.Sscanf(strings.TrimPrefix(c, "#"), "%02x%02x%02x", &r, &g, &b)
+	return [3]float64{float64(r), float64(g), float64(b)}
+}
+
+// luminance is WCAG relative luminance.
+func luminance(c string) float64 {
+	var l float64
+	for i, v := range hexRGB(c) {
+		v /= 255
+		if v <= .03928 {
+			v /= 12.92
+		} else {
+			v = math.Pow((v+.055)/1.055, 2.4)
+		}
+		l += []float64{.2126, .7152, .0722}[i] * v
+	}
+	return l
+}
+
+// textOn picks white or near-black text, whichever contrasts more with bg.
+func textOn(bg string) string {
+	if bg == "" {
+		return ""
+	}
+	l := luminance(bg)
+	if (1.05)/(l+.05) >= (l+.05)/(luminance(treemapDark)+.05) {
+		return "#ffffff"
+	}
+	return treemapDark
 }
 
 // at returns the cell at a column and row of the drawn treemap.
