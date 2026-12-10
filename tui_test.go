@@ -31,7 +31,7 @@ func TestTUIBrowseAndFilter(t *testing.T) {
 		t.Fatalf("filter rows %+v", m.rows)
 	}
 	m.key(tea.KeyPressMsg{Code: tea.KeyEscape})
-	if len(m.rows) != 2 || !strings.Contains(m.render(), "Disk Audit") {
+	if len(m.rows) != 2 || !strings.Contains(m.render(), "Broomstick") {
 		t.Fatal("escape did not clear the filter")
 	}
 }
@@ -576,5 +576,27 @@ func TestTUIFindTree(t *testing.T) {
 	press(m, tea.KeyEnter, "")
 	if m.tab != browseTab || m.path != "/example/var" {
 		t.Fatalf("enter on a leaf opened %s %s", tuiTabs[m.tab], m.path)
+	}
+}
+
+func TestHistoryDirMovesScansFromOldName(t *testing.T) {
+	home := t.TempDir()
+	old := filepath.Join(home, "Library", "Application Support", "disk-audit")
+	if err := os.MkdirAll(old, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "scan.json.gz"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir := historyDir(home)
+	if filepath.Base(dir) != "broomstick" {
+		t.Fatalf("history dir %s", dir)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "scan.json.gz")); err != nil {
+		t.Fatalf("old scan not moved: %v", err)
+	}
+	// A second call leaves the folder alone.
+	if again := historyDir(home); again != dir {
+		t.Fatalf("second call returned %s", again)
 	}
 }

@@ -26,7 +26,7 @@ func deleteConfirmed(ctx context.Context, path, home string, confirmed os.FileIn
 		return err
 	}
 	defer parent.Close()
-	stagePath, err := os.MkdirTemp(filepath.Dir(path), ".disk-audit-delete-")
+	stagePath, err := os.MkdirTemp(filepath.Dir(path), ".broomstick-delete-")
 	if err != nil {
 		return fmt.Errorf("create deletion staging directory: %w", err)
 	}

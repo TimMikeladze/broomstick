@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-const usage = `Usage: disk-audit [command] [options]
+const usage = `Usage: broomstick [command] [options]
 
   tui        Browse storage in the terminal (interactive default)
   scan       Measure a volume or directory and optionally save a baseline
@@ -27,7 +27,7 @@ const usage = `Usage: disk-audit [command] [options]
   agent      Analyze disk usage and return a read-only cleanup handoff in JSON
   delete     Preview one path and optionally remove it permanently
 
-Run disk-audit <command> --help for options.
+Run broomstick <command> --help for options.
 `
 
 func main() {
@@ -35,7 +35,7 @@ func main() {
 	defer stop()
 	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		if !errors.Is(err, flag.ErrHelp) {
-			fmt.Fprintln(os.Stderr, "disk-audit:", display(err.Error()))
+			fmt.Fprintln(os.Stderr, "broomstick:", display(err.Error()))
 			os.Exit(1)
 		}
 	}
@@ -68,7 +68,7 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		case "compare":
 			return runCompare(args[1:], out, stderr)
 		case "doctor":
-			flags := newFlags("doctor", "disk-audit doctor [options]", stderr)
+			flags := newFlags("doctor", "broomstick doctor [options]", stderr)
 			root := flags.String("root", defaultRoot(), "report on the volume containing this directory")
 			jsonOutput := flags.Bool("json", false, "write JSON")
 			if err := parseFlags(flags, args[1:], 0); err != nil {
@@ -87,7 +87,7 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) error {
 			return runDelete(ctx, args[1:], out, stderr)
 		default:
 			if !strings.HasPrefix(args[0], "-") {
-				return fmt.Errorf("unknown command %q. Run disk-audit --help", args[0])
+				return fmt.Errorf("unknown command %q. Run broomstick --help", args[0])
 			}
 		}
 	}
@@ -120,7 +120,7 @@ func runScan(ctx context.Context, args []string, out, stderr io.Writer, plan boo
 	if plan {
 		name = "plan"
 	}
-	flags := newFlags(name, "disk-audit "+name+" [options]", stderr)
+	flags := newFlags(name, "broomstick "+name+" [options]", stderr)
 	root := flags.String("root", defaultRoot(), "directory to scan, including hidden entries")
 	top := flags.Int("top", 15, "rows per ranking")
 	depth := flags.Int("depth", 5, "directory levels to report, with full traversal at any depth")
@@ -202,7 +202,7 @@ func runScan(ctx context.Context, args []string, out, stderr io.Writer, plan boo
 }
 
 func runCompare(args []string, out, stderr io.Writer) error {
-	flags := newFlags("compare", "disk-audit compare [options] OLD.json NEW.json", stderr)
+	flags := newFlags("compare", "broomstick compare [options] OLD.json NEW.json", stderr)
 	top := flags.Int("top", 15, "rows per ranking")
 	jsonOutput := flags.Bool("json", false, "write JSON")
 	if err := parseFlags(flags, args, 2); err != nil {
@@ -281,7 +281,7 @@ func deletionTarget(input, home string) (string, os.FileInfo, error) {
 }
 
 func runDelete(ctx context.Context, args []string, out, stderr io.Writer) error {
-	flags := newFlags("delete", "disk-audit delete [--apply] [--measure] PATH", stderr)
+	flags := newFlags("delete", "broomstick delete [--apply] [--measure] PATH", stderr)
 	apply := flags.Bool("apply", false, "confirm on a terminal and permanently delete")
 	measure := flags.Bool("measure", false, "scan the directory for a fresh size estimate")
 	if err := parseFlags(flags, args, 1); err != nil {

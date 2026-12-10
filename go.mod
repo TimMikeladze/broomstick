@@ -1,4 +1,4 @@
-module disk-audit
+module broomstick
 
 go 1.26.0
 

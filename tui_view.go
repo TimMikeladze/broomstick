@@ -19,7 +19,7 @@ func (m *tuiModel) View() tea.View {
 	if m.mapView() && !m.help && !m.pickingBaseline && m.pendingRemoval == nil && m.palette == nil {
 		view.MouseMode = tea.MouseModeCellMotion
 	}
-	view.WindowTitle = "Disk Audit"
+	view.WindowTitle = "Broomstick"
 	return view
 }
 
@@ -64,7 +64,7 @@ func (m *tuiModel) layout() tuiLayout {
 
 func (m *tuiModel) render() string {
 	if m.width < 42 || m.height < 11 {
-		return m.fit("Disk Audit · enlarge the terminal")
+		return m.fit("Broomstick · enlarge the terminal")
 	}
 	switch {
 	case m.pendingRemoval != nil:
@@ -126,7 +126,7 @@ func (m *tuiModel) available() int64 {
 // titleBar shows the app, the scan root and either scan progress or how full
 // the volume is and how old the scan is.
 func (m *tuiModel) titleBar() string {
-	left := accentStyle.Bold(true).Render("Disk Audit")
+	left := accentStyle.Bold(true).Render("Broomstick")
 	var right string
 	now := time.Now()
 	switch {
@@ -1061,8 +1061,8 @@ func (m *tuiModel) welcome(height int) []string {
 			lines = append(lines, "")
 		}
 		lines = append(lines, "",
-			mutedStyle.Render(m.fit("Disk Audit reads sizes only. Nothing is deleted until you confirm in Queue.")),
-			mutedStyle.Render(m.fit("The scan is saved to ~/Library/Application Support/disk-audit.")))
+			mutedStyle.Render(m.fit("Broomstick reads sizes only. Nothing is deleted until you confirm in Queue.")),
+			mutedStyle.Render(m.fit("The scan is saved to ~/Library/Application Support/broomstick.")))
 	case m.loading != "":
 		lines = append(lines, accentStyle.Render(spinner(now))+" "+titleStyle.Render(m.fit(m.loading+"…")))
 	default:
@@ -1147,7 +1147,7 @@ func (m *tuiModel) overlay(title string, body []string, keys string, inner int, 
 		border = badStyle
 	}
 	if m.width < 64 || m.height < 16 {
-		lines := []string{accentStyle.Bold(true).Render("Disk Audit"), "", titleStyle.Render(m.fit(title))}
+		lines := []string{accentStyle.Bold(true).Render("Broomstick"), "", titleStyle.Render(m.fit(title))}
 		for _, row := range body {
 			lines = append(lines, m.fitStyled(row))
 		}
@@ -1295,7 +1295,7 @@ func (m *tuiModel) removalView() string {
 		input = badStyle.Bold(true).Render(pending.typed) + "▌"
 	}
 	if !m.removalBoxed() {
-		lines := []string{accentStyle.Bold(true).Render("Disk Audit"), "", badStyle.Bold(true).Render(m.fit(prompt)), mutedStyle.Render(m.fit(summary))}
+		lines := []string{accentStyle.Bold(true).Render("Broomstick"), "", badStyle.Bold(true).Render(m.fit(prompt)), mutedStyle.Render(m.fit(summary))}
 		lines = append(lines, pending.lines[pending.offset:end]...)
 		lines = append(lines, m.fitStyled(warning), m.fit("Type delete and press Enter · Esc cancel"), m.fitStyled(input))
 		return strings.Join(lines, "\n")

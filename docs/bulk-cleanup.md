@@ -12,6 +12,6 @@ Press `d` in the Queue to preview permanent deletion of every matching path, inc
 
 Deletion runs in the background. You can keep browsing, filtering, and marking while it runs, and the status line shows `Deleting 2 of 5`. `r` and a second `d` preview wait until the batch finishes, and `q` stays disabled. A preview also waits for a running scan, because the new scan would bring deleted paths back. Ctrl+C stops before the next item and can interrupt a permanent deletion in progress.
 
-The views drop removed items immediately and keep failed items marked with their errors. The status line reports how many items were deleted and their saved size. Disk Audit doesn't scan again after a removal. It subtracts each removed item's saved size from its parent folders, its category, and the scan total, and reads the volume's free space again. The saved scan on disk is unchanged. Press `r` to scan and save fresh totals.
+The views drop removed items immediately and keep failed items marked with their errors. The status line reports how many items were deleted and their saved size. Broomstick doesn't scan again after a removal. It subtracts each removed item's saved size from its parent folders, its category, and the scan total, and reads the volume's free space again. The saved scan on disk is unchanged. Press `r` to scan and save fresh totals.
 
 Verify the count after marking a folder, filtering queued paths, and processing a batch with a failure. Run the terminal on a disposable scan at narrow and wide widths and check the confirmation screen.

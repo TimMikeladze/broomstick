@@ -64,7 +64,7 @@ var agentReviews = map[string]struct {
 }
 
 func runAgent(ctx context.Context, args []string, out, stderr io.Writer) error {
-	flags := newFlags("agent", "disk-audit agent (--root DIR | --from SCAN.json[.gz]) [options]", stderr)
+	flags := newFlags("agent", "broomstick agent (--root DIR | --from SCAN.json[.gz]) [options]", stderr)
 	root := flags.String("root", "", "directory approved for a fresh read-only scan")
 	from := flags.String("from", "", "read an existing scan")
 	top := flags.Int("top", 15, "rows per ranking")

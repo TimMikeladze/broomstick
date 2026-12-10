@@ -150,7 +150,7 @@ func newTUI(ctx context.Context, root, from, history string) *tuiModel {
 }
 
 func runTUI(ctx context.Context, args []string, out, stderr io.Writer) error {
-	flags := newFlags("tui", "disk-audit tui [options]", stderr)
+	flags := newFlags("tui", "broomstick tui [options]", stderr)
 	root := flags.String("root", defaultRoot(), "directory for fresh scans")
 	from := flags.String("from", "", "start from a saved scan")
 	if err := parseFlags(flags, args, 0); err != nil {
@@ -158,7 +158,7 @@ func runTUI(ctx context.Context, args []string, out, stderr io.Writer) error {
 	}
 	output, ok := out.(*os.File)
 	if !ok || !terminal(output) || !terminal(os.Stdin) {
-		return errors.New("the TUI requires an interactive terminal. Use disk-audit scan for text output")
+		return errors.New("the TUI requires an interactive terminal. Use broomstick scan for text output")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -170,10 +170,21 @@ func runTUI(ctx context.Context, args []string, out, stderr io.Writer) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	model := newTUI(ctx, canonical, *from, filepath.Join(home, "Library", "Application Support", "disk-audit"))
+	model := newTUI(ctx, canonical, *from, historyDir(home))
 	_, err = tea.NewProgram(model, tea.WithInput(os.Stdin),
 		tea.WithOutput(output), tea.WithContext(ctx)).Run()
 	return err
+}
+
+// historyDir is where the TUI saves scans. Scans saved before the rename to
+// Broomstick are moved over from the old disk-audit folder on first use.
+func historyDir(home string) string {
+	support := filepath.Join(home, "Library", "Application Support")
+	history := filepath.Join(support, "broomstick")
+	if _, err := os.Lstat(history); errors.Is(err, os.ErrNotExist) {
+		_ = os.Rename(filepath.Join(support, "disk-audit"), history)
+	}
+	return history
 }
 
 func interactive(out io.Writer) bool {

@@ -1,4 +1,4 @@
-# Disk Audit design
+# Broomstick design
 
 Measure the writable macOS Data volume, identify the biggest directories and files, and record a baseline for measuring future growth. The CLI runs locally and defaults to a read-only scan. The `delete` command previews one explicitly named item and requires terminal confirmation for permanent deletion.
 

@@ -1,18 +1,18 @@
-# Disk Audit
+# Broomstick
 
 Find what takes up space on your Mac, compare scans, and preview cleanup from your terminal.
 
-![Disk Audit Overview showing capacity, reclaimable space, categories and the selected category's largest paths](docs/screenshots/overview.png)
+![Broomstick Overview showing capacity, reclaimable space, categories and the selected category's largest paths](docs/screenshots/overview.png)
 
 ## Get started
 
 Requires macOS and [Go 1.26 or newer](https://go.dev/dl/). If you don't have Xcode or the Apple Command Line Tools, run `xcode-select --install`.
 
 ```sh
-git clone https://github.com/TimMikeladze/disk-audit.git
-cd disk-audit
-go build -o disk-audit .
-./disk-audit
+git clone https://github.com/TimMikeladze/broomstick.git
+cd broomstick
+go build -o broomstick .
+./broomstick
 ```
 
 The first launch scans your Mac's writable Data volume and shows its progress. Later launches open the latest saved scan. Press `r` to scan again; you can keep browsing while it runs.
@@ -32,9 +32,9 @@ Overview shows how full the volume is, how much the cleanup candidates hold, wha
 | `y` / `O` | Copy the selected path, or reveal it in Finder. |
 | `:` | Search every command by name. |
 
-In a terminal 100 columns or wider, a pane on the right describes the selected row: its sizes, age, category, cleanup advice, mark state and largest subfolders. Press `?` for all shortcuts or `q` to quit. Scans are saved in `~/Library/Application Support/disk-audit` and contain local paths.
+In a terminal 100 columns or wider, a pane on the right describes the selected row: its sizes, age, category, cleanup advice, mark state and largest subfolders. Press `?` for all shortcuts or `q` to quit. Scans are saved in `~/Library/Application Support/broomstick` and contain local paths. Scans saved under the old name, `disk-audit`, move there on the first launch.
 
-If you see access errors for folders you need, press `F` to open **System Settings → Privacy & Security → Full Disk Access** and allow your terminal. Reopen the terminal, launch Disk Audit, and press `r`.
+If you see access errors for folders you need, press `F` to open **System Settings → Privacy & Security → Full Disk Access** and allow your terminal. Reopen the terminal, launch Broomstick, and press `r`.
 
 ## Review cleanup
 
@@ -45,12 +45,12 @@ Press `4` for cleanup candidates last modified at least seven days ago, with the
 ## Command line
 
 ```sh
-./disk-audit scan     # Print a disk usage report
-./disk-audit doctor   # Show APFS volumes, snapshots, and open unlinked files
-./disk-audit agent --root "$HOME/Library/Developer"  # Produce a read-only JSON report
-./disk-audit --help   # List all commands, including compare and plan
+./broomstick scan     # Print a disk usage report
+./broomstick doctor   # Show APFS volumes, snapshots, and open unlinked files
+./broomstick agent --root "$HOME/Library/Developer"  # Produce a read-only JSON report
+./broomstick --help   # List all commands, including compare and plan
 ```
 
-Run `./disk-audit scan --help` for scan options. For tests, run `go test ./...`.
+Run `./broomstick scan --help` for scan options. For tests, run `go test ./...`.
 
 Use [agent mode](docs/agent-mode.md) to give Codex or Claude a cleanup shortlist with sizes, coverage, and review instructions. The agent asks which items you approve and hands cleanup back to you.

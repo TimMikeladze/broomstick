@@ -153,7 +153,7 @@ func planItems(report *scanReport, days, top int, now time.Time, action, rank st
 }
 
 func saveScan(path string, report *scanReport) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".disk-audit-*.json")
+	f, err := os.CreateTemp(filepath.Dir(path), ".broomstick-*.json")
 	if err != nil {
 		return err
 	}
@@ -203,7 +203,7 @@ func loadScan(path string) (*scanReport, error) {
 		return nil, fmt.Errorf("%s contains trailing data or an invalid checksum", path)
 	}
 	if report.Version != schemaVersion || !filepath.IsAbs(report.Root) || report.VolumeID == "" {
-		return nil, fmt.Errorf("%s is not a supported disk-audit scan", path)
+		return nil, fmt.Errorf("%s is not a supported broomstick scan", path)
 	}
 	if size, ok := report.Categories["Trash"]; ok {
 		home := report.Categories["Home files"]
