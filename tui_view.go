@@ -61,7 +61,12 @@ func (m *tuiModel) render() string {
 	if compact && m.tab != markedTab {
 		keys = "9 " + m.pendingDeletionLabel() + " · ? help · q quit"
 	}
-	return strings.Join(append(lines, first, second, m.fit(keys), m.fit(m.contextKeys())), "\n")
+	keys = m.fit(keys)
+	if m.removalDone != nil {
+		keys = titleStyle.Render(m.fit(fmt.Sprintf("Deleting %d of %d… · Ctrl+C stops",
+			min(m.removalDone.Load()+1, int64(m.removalTotal)), m.removalTotal)))
+	}
+	return strings.Join(append(lines, first, second, keys, m.fit(m.contextKeys())), "\n")
 }
 
 func (m *tuiModel) available() int64 {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -16,6 +17,7 @@ type tuiRemovalTarget struct {
 	path      string
 	info      os.FileInfo
 	size      bytesUsed
+	category  string
 	vmStorage bool
 	failure   string
 }
@@ -43,8 +45,8 @@ type tuiMarked struct {
 }
 
 type tuiRemovalResult struct {
-	path string
-	err  error
+	target tuiRemovalTarget
+	err    error
 }
 
 type tuiRemoved struct {
@@ -70,7 +72,8 @@ func removalTarget(it item, home string, explicit bool) (tuiRemovalTarget, error
 		return tuiRemovalTarget{}, errors.New("this item has partial coverage")
 	}
 	path, info, err := deletionTarget(it.Path, home)
-	return tuiRemovalTarget{path: path, info: info, size: it.Size, vmStorage: it.Action == "vm-storage"}, err
+	return tuiRemovalTarget{path: path, info: info, size: it.Size, category: it.Category,
+		vmStorage: it.Action == "vm-storage"}, err
 }
 
 func coveringPath[V any](paths map[string]V, path string) string {
@@ -237,26 +240,26 @@ func (m *tuiModel) removalKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	m.pendingRemoval = nil
+	// Deletion runs in the background. Browsing and marking keep working; a
+	// second deletion and rescans wait until this one reports back.
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.cancelRemoval = cancel
-	m.loading = "Deleting"
-	if len(pending.targets) > 1 {
-		m.loading += fmt.Sprintf(" · %d items", len(pending.targets))
-	}
-	home, root := m.report.Home, m.root
-	return func() tea.Msg { return removeTargets(ctx, pending, home, root) }
+	m.removalDone, m.removalTotal = &atomic.Int64{}, len(pending.targets)
+	home, root, done := m.report.Home, m.root, m.removalDone
+	return func() tea.Msg { return removeTargets(ctx, pending, home, root, done) }
 }
 
-func removeTargets(ctx context.Context, pending *tuiRemoval, home, root string) tuiRemoved {
+func removeTargets(ctx context.Context, pending *tuiRemoval, home, root string, done *atomic.Int64) tuiRemoved {
 	var result tuiRemoved
 	var changed bool
 	for _, target := range pending.targets {
 		if ctx.Err() != nil {
 			break
 		}
-		entry := tuiRemovalResult{path: target.path, err: deleteConfirmed(ctx, target.path, home, target.info)}
+		entry := tuiRemovalResult{target: target, err: deleteConfirmed(ctx, target.path, home, target.info)}
 		result.results = append(result.results, entry)
 		changed = changed || entry.err == nil
+		done.Add(1)
 	}
 	result.stopped = ctx.Err() != nil
 	if changed {
@@ -267,26 +270,32 @@ func removeTargets(ctx context.Context, pending *tuiRemoval, home, root string) 
 	return result
 }
 
-func (m *tuiModel) applyRemovals(msg tuiRemoved) tea.Cmd {
-	m.loading = ""
+// applyRemovals updates the loaded report in place instead of scanning again:
+// removed paths leave every view and their saved sizes come off each ancestor
+// folder, the category and the scan total. Press r for a fresh scan.
+func (m *tuiModel) applyRemovals(msg tuiRemoved) {
 	m.cancelRemoval()
-	m.cancelRemoval = nil
+	m.cancelRemoval, m.removalDone, m.removalTotal = nil, nil, 0
 	if m.removed == nil {
 		m.removed = make(map[string]struct{})
 	}
 	var succeeded, failed int
+	var removed []tuiRemovalTarget
 	for _, entry := range msg.results {
+		path := entry.target.path
 		if entry.err != nil {
 			failed++
-			if target, ok := m.marked[entry.path]; ok {
+			if target, ok := m.marked[path]; ok {
 				target.failure = entry.err.Error()
-				m.marked[entry.path] = target
+				m.marked[path] = target
 			}
 		} else {
 			succeeded++
-			m.removed[entry.path] = struct{}{}
+			m.removed[path] = struct{}{}
+			removed = append(removed, entry.target)
 		}
 	}
+	m.subtractRemoved(removed)
 	for path := range m.marked {
 		if coveringPath(m.removed, path) != "" {
 			delete(m.marked, path)
@@ -303,8 +312,38 @@ func (m *tuiModel) applyRemovals(msg tuiRemoved) tea.Cmd {
 	if msg.stopped {
 		m.status += " · stopped"
 	}
-	if succeeded != 0 {
-		return m.refreshScan(true)
+}
+
+func (m *tuiModel) subtractRemoved(removed []tuiRemovalTarget) {
+	if len(removed) == 0 || m.report == nil {
+		return
 	}
-	return nil
+	// Copy on write: background history and growth loads may still read the
+	// previous report.
+	report := *m.report
+	report.Dirs = slices.Clone(report.Dirs)
+	report.Categories = maps.Clone(report.Categories)
+	root := localRemovalPath(report.Root)
+	for _, target := range removed {
+		if _, ok := relativeWithin(root, target.path); ok {
+			report.Total.subtract(target.size)
+		}
+		if size, ok := report.Categories[target.category]; ok {
+			size.subtract(target.size)
+			report.Categories[target.category] = size
+		}
+		subtractFromAncestors(report.Dirs, target)
+		for _, dirs := range m.index {
+			subtractFromAncestors(dirs, target)
+		}
+	}
+	m.report = &report
+}
+
+func subtractFromAncestors(dirs []item, target tuiRemovalTarget) {
+	for i := range dirs {
+		if _, ok := relativeWithin(localRemovalPath(dirs[i].Path), target.path); ok {
+			dirs[i].Size.subtract(target.size)
+		}
+	}
 }

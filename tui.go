@@ -58,6 +58,8 @@ type tuiModel struct {
 	marked                                    map[string]tuiRemovalTarget
 	pendingRemoval                            *tuiRemoval
 	cancelRemoval                             context.CancelFunc
+	removalDone                               *atomic.Int64
+	removalTotal                              int
 	removed                                   map[string]struct{}
 	freeAfterRemoval                          *int64
 	delta                                     *scanDelta
@@ -72,9 +74,8 @@ type tuiModel struct {
 }
 
 type tuiLoaded struct {
-	report       *scanReport
-	err          error
-	afterRemoval bool
+	report *scanReport
+	err    error
 }
 type tuiFolder struct {
 	path, reveal string
@@ -185,21 +186,14 @@ func refreshReport(ctx context.Context, history string, opts scanOptions) tuiLoa
 	return tuiLoaded{report: report, err: saveScan(path, report)}
 }
 
-func (m *tuiModel) refreshScan(afterRemoval bool) tea.Cmd {
+func (m *tuiModel) refreshScan() tea.Cmd {
 	m.loading, m.scanCount = "Scanning", &atomic.Int64{}
 	m.diagnostics = nil
 	ctx, history, opts := m.ctx, m.history, tuiScanOptions(m.root, m.scanCount)
 	if m.report != nil {
 		opts.Depth = m.report.Depth
-		if afterRemoval {
-			opts.Home, opts.MinBytes = m.report.Home, m.report.MinBytes
-		}
 	}
-	return func() tea.Msg {
-		loaded := refreshReport(ctx, history, opts)
-		loaded.afterRemoval = afterRemoval
-		return loaded
-	}
+	return func() tea.Msg { return refreshReport(ctx, history, opts) }
 }
 
 func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -221,24 +215,12 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setFilter(m.filter + strings.TrimSpace(msg.Content))
 		}
 	case tuiLoaded:
-		m.loading = ""
-		if !msg.afterRemoval {
-			m.status = ""
-		}
+		m.loading, m.status = "", ""
 		if msg.err != nil {
-			if msg.afterRemoval {
-				m.status += " · Refresh failed · " + msg.err.Error()
-			} else {
-				m.status = msg.err.Error()
-			}
+			m.status = msg.err.Error()
 		}
 		if msg.report != nil {
-			path := m.path
-			row, _ := m.selected()
 			m.report, m.root, m.path = msg.report, msg.report.Root, msg.report.Root
-			if msg.afterRemoval && m.tab == browseTab && strings.HasPrefix(path, childPath(m.root, "")) {
-				m.path = path
-			}
 			m.problems = slices.Clone(msg.report.Problems)
 			m.index, m.direct = make(map[string][]item), make(map[string][]item)
 			for _, d := range msg.report.Dirs {
@@ -249,15 +231,8 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.removed, m.freeAfterRemoval = nil, nil
 			m.cursor, m.offset, m.apfsOffset = 0, 0, 0
 			m.rebuild()
-			loadTab := m.loadTab()
-			if msg.afterRemoval {
-				m.reveal(row.item.Path)
-				if m.tab == browseTab && m.path != m.root {
-					loadTab = m.openFolder(m.path, row.item.Path)
-				}
-			}
 			ctx, report := m.ctx, msg.report
-			return m, tea.Batch(loadTab, func() tea.Msg {
+			return m, tea.Batch(m.loadTab(), func() tea.Msg {
 				files, err := immediateFiles(ctx, report.Root, report.Home)
 				if err != nil {
 					return nil
@@ -266,7 +241,7 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			})
 		}
 	case tuiRootFiles:
-		if m.report == msg.report && m.direct != nil {
+		if m.report != nil && m.report.Root == msg.report.Root && m.report.Started.Equal(msg.report.Started) && m.direct != nil {
 			m.direct[msg.report.Root] = msg.files
 			if m.tab == browseTab && m.path == m.root {
 				row, _ := m.selected()
@@ -306,7 +281,7 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tuiMarked:
 		m.applyMarks(msg)
 	case tuiRemoved:
-		return m, m.applyRemovals(msg)
+		m.applyRemovals(msg)
 	}
 	return m, nil
 }
@@ -319,7 +294,7 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 	if key == "ctrl+c" {
 		if m.cancelRemoval != nil {
 			m.cancelRemoval()
-			m.loading = "Stopping removal"
+			m.status = "Stopping deletion"
 			return nil
 		}
 		return tea.Quit
@@ -404,7 +379,11 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 			m.openBaselinePicker()
 		}
 	case "r":
-		return m.refreshScan(false)
+		if m.cancelRemoval != nil {
+			m.status = "Deletion in progress · Ctrl+C stops"
+			return nil
+		}
+		return m.refreshScan()
 	case "s":
 		if m.tab >= browseTab && m.tab <= cleanupTab || m.tab == findTab {
 			row, _ := m.selected()
@@ -442,7 +421,9 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 			}
 		}
 	case "d":
-		if m.tab == markedTab {
+		if m.tab == markedTab && m.cancelRemoval != nil {
+			m.status = "Deletion in progress · Ctrl+C stops"
+		} else if m.tab == markedTab {
 			m.confirmDeletion()
 		} else if m.canMark() {
 			return m.markSelected(markAndReview)

@@ -384,10 +384,16 @@ func TestTUIBulkDeleteKeepsFailedMarks(t *testing.T) {
 		writeTestFile(t, path, 1)
 	}
 	m := newTUI(context.Background(), home, "", t.TempDir())
+	size := bytesUsed{Allocated: 100, Private: 100}
 	report := &scanReport{
 		Root: home, Home: home, Depth: 2,
-		Total: bytesUsed{Allocated: 1 << 40},
-		Files: []item{{Path: first}, {Path: changed}, {Path: last}, {Path: keep}},
+		Total:      bytesUsed{Allocated: 1000, Private: 1000},
+		Categories: map[string]bytesUsed{"Home": {Allocated: 1000, Private: 1000}},
+		Dirs:       []item{{Path: home, Size: bytesUsed{Allocated: 1000, Private: 1000}}},
+		Files: []item{
+			{Path: first, Size: size, Category: "Home"}, {Path: changed, Size: size, Category: "Home"},
+			{Path: last, Size: size, Category: "Home"}, {Path: keep, Size: size, Category: "Home"},
+		},
 	}
 	m.Update(tuiLoaded{report: report})
 	m.Update(tea.WindowSizeMsg{Width: 132, Height: 25})
@@ -423,6 +429,17 @@ func TestTUIBulkDeleteKeepsFailedMarks(t *testing.T) {
 	if batch == nil {
 		t.Fatal("confirmation did not start the batch")
 	}
+	if got := ansi.Strip(m.render()); !strings.Contains(got, "Deleting 1 of 3") {
+		t.Errorf("running deletion did not show progress:\n%s", got)
+	}
+	press(m, 'j', "j")
+	if m.cursor != 1 {
+		t.Errorf("keys were ignored while deleting: cursor %d", m.cursor)
+	}
+	press(m, 'k', "k")
+	if press(m, 'r', "r") != nil || press(m, 'd', "d") != nil || m.pendingRemoval != nil {
+		t.Error("a rescan or second deletion started while deleting")
+	}
 	_, refresh := m.Update(batch())
 	for _, path := range []string{first, last} {
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
@@ -440,16 +457,19 @@ func TestTUIBulkDeleteKeepsFailedMarks(t *testing.T) {
 	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got, "9 Pending Deletion (2)") {
 		t.Fatalf("Pending Deletion should count the failed and filtered-out marks: %q", got)
 	}
-	if refresh == nil {
-		t.Fatal("successful removals did not schedule a fresh scan")
+	if refresh != nil || m.loading != "" {
+		t.Fatalf("removal started a rescan: loading %q", m.loading)
 	}
-	m.Update(refresh())
-	if m.report == report || m.report.Total.Allocated >= report.Total.Allocated {
-		t.Fatalf("rescan did not update the stale total: %d", m.report.Total.Allocated)
+	if m.report.Total.Allocated != 800 || m.report.Categories["Home"].Private != 800 ||
+		m.report.Dirs[0].Size.Allocated != 800 || m.index[filepath.Dir(home)][0].Size.Allocated != 800 {
+		t.Fatalf("removed sizes were not subtracted: total %+v, dirs %+v", m.report.Total, m.report.Dirs)
+	}
+	if report.Total.Allocated != 1000 || report.Dirs[0].Size.Allocated != 1000 {
+		t.Fatal("subtracting removed sizes changed the previous report")
 	}
 	if m.tab != markedTab || len(m.rows) != 1 || m.rows[0].item.Path != changed ||
 		!strings.Contains(m.status, "Deleted 2 · 1 failed") {
-		t.Fatalf("rescan lost the failed mark or removal status: %q, %+v", m.status, m.rows)
+		t.Fatalf("removal lost the failed mark or status: %q, %+v", m.status, m.rows)
 	}
 	press(m, tea.KeyEscape, "")
 	if _, ok := m.marked[keep]; !ok || len(m.rows) != 2 {

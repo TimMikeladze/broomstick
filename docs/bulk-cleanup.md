@@ -10,6 +10,8 @@ Press `9` to review Pending Deletion. The tab shows the total number of queued p
 
 Press `d` in Pending Deletion to preview permanent deletion of every matching path, including matches below the current page. The preview shows the count and scrollable full paths. Type `delete` and press Enter to confirm. Items outside the filter stay queued.
 
-The views drop removed items immediately and keep failed items marked with their errors. After a successful removal, Disk Audit scans again and saves the updated totals. A batch triggers one scan after it finishes. Ctrl+C stops before the next item and can interrupt a permanent deletion in progress.
+Deletion runs in the background. You can keep browsing, filtering, and marking while it runs, and the key line shows `Deleting 2 of 5`. `r` and a second `d` preview wait until the batch finishes, and `q` stays disabled. Ctrl+C stops before the next item and can interrupt a permanent deletion in progress.
+
+The views drop removed items immediately and keep failed items marked with their errors. Disk Audit doesn't scan again after a removal. It subtracts each removed item's saved size from its parent folders, its category, and the scan total, and reads the volume's free space again. The saved scan on disk is unchanged. Press `r` to scan and save fresh totals.
 
 Verify the count after marking a folder, filtering queued paths, and processing a batch with a failure. Run the terminal on a disposable scan at narrow and wide widths and check the confirmation screen.

@@ -33,6 +33,13 @@ func (b *bytesUsed) add(other bytesUsed) {
 	b.PrivateCoverage += other.PrivateCoverage
 }
 
+func (b *bytesUsed) subtract(other bytesUsed) {
+	b.Allocated = max(0, b.Allocated-other.Allocated)
+	b.Logical = max(0, b.Logical-other.Logical)
+	b.Private = max(0, b.Private-other.Private)
+	b.PrivateCoverage = max(0, b.PrivateCoverage-other.PrivateCoverage)
+}
+
 type item struct {
 	Path       string    `json:"path"`
 	Size       bytesUsed `json:"size"`
