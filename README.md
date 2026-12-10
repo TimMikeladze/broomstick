@@ -78,4 +78,14 @@ broomstick --help   # List all commands, including compare and plan
 
 Run `broomstick scan --help` for scan options. For tests, run `go test ./...`. See [Releasing](docs/releasing.md) to update the Homebrew package.
 
-Use [agent mode](docs/agent-mode.md) to give Codex or Claude a cleanup shortlist with sizes, coverage, and review instructions. The agent asks which items you approve and hands cleanup back to you.
+Use [agent mode](docs/agent-mode.md) to give Codex or Claude a cleanup shortlist with sizes, coverage, and review instructions. The agent asks which items you approve and hands cleanup back to you. To hand it the latest scan the TUI saved:
+
+```sh
+scan=$(ls -t ~/Library/Application\ Support/broomstick/scan-*.json.gz | head -1)
+claude --allowedTools "Bash(broomstick agent:*)" \
+  "Run broomstick agent --from \"$scan\". Propose cleanup options with exact paths and sizes. Ask which I approve and stop there."
+codex --sandbox read-only \
+  "Run broomstick agent --from \"$scan\". Propose cleanup options with exact paths and sizes. Ask which I approve and stop there."
+```
+
+`broomstick delete --apply` needs an interactive terminal, so the agent can't delete anything with it. Remove approved items in the Queue or with `broomstick delete --apply PATH`.
