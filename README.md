@@ -6,7 +6,20 @@ Find what takes up space on your Mac, compare scans, and preview cleanup from yo
 
 ## Get started
 
-Requires macOS and [Go 1.26 or newer](https://go.dev/dl/). If you don't have Xcode or the Apple Command Line Tools, run `xcode-select --install`.
+Install on macOS 13 or newer with [Homebrew](https://brew.sh/). Homebrew selects the Apple silicon or Intel build.
+
+```sh
+brew tap TimMikeladze/broomstick https://github.com/TimMikeladze/broomstick
+brew install TimMikeladze/broomstick/broomstick
+broomstick
+```
+
+Run `brew upgrade TimMikeladze/broomstick/broomstick` to update.
+
+<details>
+<summary>Build from source</summary>
+
+Requires macOS, [Go 1.26 or newer](https://go.dev/dl/), and Xcode or the Apple Command Line Tools (`xcode-select --install`).
 
 ```sh
 git clone https://github.com/TimMikeladze/broomstick.git
@@ -14,6 +27,10 @@ cd broomstick
 go build -o broomstick .
 ./broomstick
 ```
+
+Use `./broomstick` from the checkout for the commands below.
+
+</details>
 
 The first launch scans your Mac's writable Data volume and shows its progress. Later launches open the latest saved scan. Press `r` to scan again; you can keep browsing while it runs.
 
@@ -45,12 +62,12 @@ Press `4` for cleanup candidates last modified at least seven days ago, with the
 ## Command line
 
 ```sh
-./broomstick scan     # Print a disk usage report
-./broomstick doctor   # Show APFS volumes, snapshots, and open unlinked files
-./broomstick agent --root "$HOME/Library/Developer"  # Produce a read-only JSON report
-./broomstick --help   # List all commands, including compare and plan
+broomstick scan     # Print a disk usage report
+broomstick doctor   # Show APFS volumes, snapshots, and open unlinked files
+broomstick agent --root "$HOME/Library/Developer"  # Produce a read-only JSON report
+broomstick --help   # List all commands, including compare and plan
 ```
 
-Run `./broomstick scan --help` for scan options. For tests, run `go test ./...`.
+Run `broomstick scan --help` for scan options. For tests, run `go test ./...`. See [Releasing](docs/releasing.md) to update the Homebrew package.
 
 Use [agent mode](docs/agent-mode.md) to give Codex or Claude a cleanup shortlist with sizes, coverage, and review instructions. The agent asks which items you approve and hands cleanup back to you.
