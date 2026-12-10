@@ -9,12 +9,19 @@ Find what takes up space on your Mac, compare scans, and preview cleanup from yo
 Install on macOS 13 or newer with [Homebrew](https://brew.sh/). Homebrew selects the Apple silicon or Intel build.
 
 ```sh
-brew tap TimMikeladze/broomstick https://github.com/TimMikeladze/broomstick
-brew install TimMikeladze/broomstick/broomstick
-broomstick
+brew install timmikeladze/tap/broomstick
 ```
 
-Run `brew upgrade TimMikeladze/broomstick/broomstick` to update.
+Run `broomstick` to open the terminal browser. Run `brew upgrade timmikeladze/tap/broomstick` to update.
+
+<details>
+<summary>Switch from the original Broomstick tap</summary>
+
+```sh
+brew tap timmikeladze/tap && brew reinstall timmikeladze/tap/broomstick
+```
+
+</details>
 
 <details>
 <summary>Build from source</summary>
