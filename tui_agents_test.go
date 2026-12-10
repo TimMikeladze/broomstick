@@ -89,9 +89,11 @@ func TestAgentRowsMatchDataVolumePaths(t *testing.T) {
 
 func TestTUITabBarFitsNineLabels(t *testing.T) {
 	m, _ := agentsFixture(t)
-	// An empty Queue fits 80 columns. Each queued count needs two more
-	// columns plus one per digit.
-	for _, tc := range []struct{ queued, width int }{{0, 80}, {3, 82}, {99, 83}} {
+	// At 80 columns the Queue label drops its count; from 82 it shows it.
+	for _, tc := range []struct {
+		queued, width int
+		label         string
+	}{{0, 80, "5 Queue"}, {3, 80, "5 Queue"}, {3, 82, "5 Queue 3"}, {99, 83, "5 Queue 99"}} {
 		m.Update(tea.WindowSizeMsg{Width: tc.width, Height: 24})
 		m.marked = make(map[string]tuiRemovalTarget)
 		for i := range tc.queued {
@@ -99,7 +101,7 @@ func TestTUITabBarFitsNineLabels(t *testing.T) {
 			m.marked[path] = tuiRemovalTarget{path: path, size: bytesUsed{Allocated: 1}}
 		}
 		bar := ansi.Strip(strings.Split(m.render(), "\n")[1])
-		if !strings.Contains(bar, "1 Overview") || !strings.Contains(bar, "9 Agents") || !strings.Contains(bar, "5 Queue") {
+		if !strings.Contains(bar, "1 Overview") || !strings.Contains(bar, "9 Agents") || !strings.Contains(bar, tc.label) {
 			t.Errorf("%d queued at %d columns: bar dropped labels: %q", tc.queued, tc.width, bar)
 		}
 		if ansi.StringWidth(bar) >= tc.width {

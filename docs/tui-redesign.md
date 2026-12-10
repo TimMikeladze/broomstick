@@ -4,7 +4,7 @@ The terminal answers three questions in order: how full the disk is, what can go
 
 ## Views
 
-Nine tabs, the first eight in the order of a cleanup session. The bar fits 80 columns with full labels while the Queue is empty. Narrower terminals show the active label and the digits of the others.
+Nine tabs, the first eight in the order of a cleanup session. The bar fits 80 columns with full labels; the Queue label drops its count to fit. Narrower terminals show the active label and the digits of the others.
 
 | Key | View | Contents |
 | --- | --- | --- |

@@ -2,7 +2,7 @@
 
 Broomstick opens on an overview of the current scan. Show volume free space separately from the allocation measured under the scan root. Summarize the reclaimable private bytes in cleanup candidates, the queue, the change since the newest compatible scan, and unreadable paths with the key that opens Full Disk Access. Rank categories by measured allocation and show each category's share. Enter on a category opens matching saved paths.
 
-Number the nine tabs from left to right: Overview, Browse, Files, Cleanup, Queue, Growth, Charts and Disk in the order of a cleanup session, then Agents. At 80 columns every label fits while the Queue is empty; narrower terminals show the active label and the other digits. Find is a search mode of Browse and takes the Browse slot while it is open.
+Number the nine tabs from left to right: Overview, Browse, Files, Cleanup, Queue, Growth, Charts and Disk in the order of a cleanup session, then Agents. At 80 columns every label fits, with the Queue count dropped from its label; narrower terminals show the active label and the other digits. Find is a search mode of Browse and takes the Browse slot while it is open.
 
 Enter opens the selected folder in Browse and Backspace returns to its parent. Use Tab or Shift+Tab to switch views. Left and Right are ignored.
 

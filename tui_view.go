@@ -191,8 +191,8 @@ func (m *tuiModel) queueTotals() (count int, size bytesUsed) {
 	return len(m.marked), size
 }
 
-// tabBar fits nine full labels in 80 columns while the Queue is empty, and
-// in 83 with up to 99 queued paths, by shortening the Queue label last.
+// tabBar fits nine full labels in 80 columns by shortening the Queue label
+// last, down to no count at all.
 // Narrower terminals show the active label and digits for the rest. Find
 // highlights the Browse slot.
 func (m *tuiModel) tabBar() string {
@@ -266,6 +266,10 @@ func (m *tuiModel) tabBar() string {
 		short = fmt.Sprintf("Queue %d", count)
 	}
 	if bar, width := render(labels(short), true, true); width < m.width {
+		return bar
+	}
+	// The Queue title and toasts still show the count.
+	if bar, width := render(labels("Queue"), true, true); width < m.width {
 		return bar
 	}
 	names := labels(queue)

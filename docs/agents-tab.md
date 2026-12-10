@@ -38,7 +38,7 @@ Paths are relative to the home folder.
 
 ## Tab bar
 
-Nine full labels don't fit 80 columns once the Queue label carries a count. The bar tries, in order: padded labels, then single-space labels, each with the full Queue label and then `Queue (n)`; then single-space labels with no padding on the active one and `Queue` or `Queue n`; then digits only, with the active label. The third step fits 80 columns while the Queue is empty, 82 with up to 9 queued paths and 83 with up to 99. Below that, the bar shows digits and `5(n)` for the Queue.
+Nine full labels don't fit 80 columns once the Queue label carries a count. The bar tries, in order: padded labels, then single-space labels, each with the full Queue label and then `Queue (n)`; then single-space labels with no padding on the active one and `Queue n`, then the same with plain `Queue`; then digits only, with the active label. At 80 columns the last labeled step fits, so the count leaves the tab bar but stays in the Queue title and toasts. `Queue n` fits from 82 columns.
 
 ## Pieces
 
