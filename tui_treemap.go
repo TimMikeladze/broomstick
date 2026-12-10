@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -21,10 +22,10 @@ const (
 )
 
 type treemapNode struct {
-	name     string
-	value    int64
-	tone     int
-	children []treemapNode
+	name, path string
+	value      int64
+	tone       int
+	children   []treemapNode
 }
 
 func (n treemapNode) fill() string {
@@ -65,7 +66,7 @@ func (m *tuiModel) treemapNodes(path string, total int64, limit int, nested bool
 			other += c.Size.Allocated
 			continue
 		}
-		node := treemapNode{name: filepath.Base(c.Path) + "/", value: c.Size.Allocated, tone: i % len(treemapFills)}
+		node := treemapNode{name: filepath.Base(c.Path) + "/", path: c.Path, value: c.Size.Allocated, tone: i % len(treemapFills)}
 		if nested {
 			// A folder that is 90% one subfolder, such as Users/tim,
 			// shows the subfolder's contents instead of one box inside another.
@@ -83,7 +84,11 @@ func (m *tuiModel) treemapNodes(path string, total int64, limit int, nested bool
 				inner = largest.Path
 				node.name += filepath.Base(inner) + "/"
 			}
+			node.path = inner
 			node.children = m.treemapNodes(inner, c.Size.Allocated, 12, false)
+			if !slices.ContainsFunc(node.children, func(n treemapNode) bool { return n.tone >= 0 }) {
+				node.children = nil
+			}
 			for j := range node.children {
 				if node.children[j].tone >= 0 {
 					node.children[j].tone = node.tone
@@ -193,10 +198,12 @@ func squarify(values []int64, r frect) []frect {
 }
 
 type treemapCell struct {
-	text       string
-	bg         string
-	bold       bool
-	line, h, v bool
+	text                  string
+	bg                    string
+	bold, title, selected bool
+	line, h, v            bool
+	top                   int
+	path                  string
 }
 
 type treemapGrid struct {
@@ -206,10 +213,10 @@ type treemapGrid struct {
 
 // box fills a rectangle and draws its right and bottom edges, so adjacent
 // boxes share one rule. Returns the interior.
-func (g *treemapGrid) box(x0, y0, x1, y1 int, bg string) (int, int, int, int) {
+func (g *treemapGrid) box(x0, y0, x1, y1 int, bg string, top int, path string, selected bool) (int, int, int, int) {
 	for y := y0; y < y1; y++ {
 		for x := x0; x < x1; x++ {
-			g.cells[y][x] = treemapCell{text: " ", bg: bg}
+			g.cells[y][x] = treemapCell{text: " ", bg: bg, top: top, path: path, selected: selected}
 		}
 	}
 	if x1-x0 >= 2 {
@@ -229,7 +236,7 @@ func (g *treemapGrid) box(x0, y0, x1, y1 int, bg string) (int, int, int, int) {
 	return x0, y0, x1, y1
 }
 
-func (g *treemapGrid) label(x0, y, x1 int, text string, bold bool) {
+func (g *treemapGrid) label(x0, y, x1 int, text string, bold, title bool) {
 	if y < 0 || y >= g.height || x1-x0 < 3 {
 		return
 	}
@@ -239,7 +246,7 @@ func (g *treemapGrid) label(x0, y, x1 int, text string, bold bool) {
 		if x >= x1 {
 			break
 		}
-		g.cells[y][x].text, g.cells[y][x].bold = string(r), bold
+		g.cells[y][x].text, g.cells[y][x].bold, g.cells[y][x].title = string(r), bold, title
 		x++
 	}
 }
@@ -251,7 +258,10 @@ func place(r frect) (int, int, int, int) {
 	return int(math.Round(r.x)), int(math.Round(r.y / 2)), int(math.Round(r.x + r.w)), int(math.Round((r.y + r.h) / 2))
 }
 
-func (g *treemapGrid) draw(nodes []treemapNode, x0, y0, x1, y1 int) {
+// draw lays out nodes in the rectangle. At the top level top is -1 and each
+// node is its own top-level box; nested nodes inherit their parent's index
+// and, without a folder of their own, its path.
+func (g *treemapGrid) draw(nodes []treemapNode, x0, y0, x1, y1, top, selected int, parent string) {
 	values := make([]int64, len(nodes))
 	for i, n := range nodes {
 		values[i] = n.value
@@ -263,21 +273,29 @@ func (g *treemapGrid) draw(nodes []treemapNode, x0, y0, x1, y1 int) {
 		if c <= a || d <= b {
 			continue
 		}
-		ix0, iy0, ix1, iy1 := g.box(a, b, c, d, n.fill())
+		index, path := top, n.path
+		if top < 0 {
+			index = i
+		}
+		if path == "" {
+			path = parent
+		}
+		ix0, iy0, ix1, iy1 := g.box(a, b, c, d, n.fill(), index, path, index == selected)
 		size := humanBytes(n.value)
+		title := top < 0
 		if len(n.children) > 0 && iy1-iy0 >= 4 && ix1-ix0 >= 12 {
-			g.label(ix0, iy0, ix1, n.name+" "+size, true)
-			g.draw(foldSmall(n.children, float64((c-a)*(d-b-1)), 16), a, b+1, c, d)
+			g.label(ix0, iy0, ix1, n.name+" "+size, true, title)
+			g.draw(foldSmall(n.children, float64((c-a)*(d-b-1)), 16), a, b+1, c, d, index, selected, n.path)
 			continue
 		}
 		if d-b < 2 || c-a < 2 {
 			continue
 		}
 		if iy1-iy0 >= 2 {
-			g.label(ix0, iy0, ix1, n.name, n.tone >= 0 && len(n.children) > 0)
-			g.label(ix0, iy0+1, ix1, size, false)
+			g.label(ix0, iy0, ix1, n.name, n.tone >= 0 && len(n.children) > 0, title)
+			g.label(ix0, iy0+1, ix1, size, false, false)
 		} else {
-			g.label(ix0, iy0, ix1, n.name+" "+size, false)
+			g.label(ix0, iy0, ix1, n.name+" "+size, false, title)
 		}
 	}
 }
@@ -332,21 +350,23 @@ func boxGlyph(up, down, left, right, vertical bool) string {
 }
 
 // treemap draws nodes as nested boxes whose areas follow allocation. Folder
-// boxes tall enough hold their own subfolders under a header row.
-func (m *tuiModel) treemap(nodes []treemapNode) []string {
+// boxes tall enough hold their own subfolders under a header row. The
+// selected top-level box gets white rules and an inverted title. The grid is
+// returned for mouse hit testing.
+func (m *tuiModel) treemap(nodes []treemapNode, selected int) (*treemapGrid, []string) {
 	width := m.width - 3
 	height := max(6, min(22, width/5))
 	if width < 12 {
-		return nil
+		return nil, nil
 	}
 	g := &treemapGrid{width: width, height: height, cells: make([][]treemapCell, height)}
 	for y := range g.cells {
 		g.cells[y] = make([]treemapCell, width)
 		for x := range g.cells[y] {
-			g.cells[y][x] = treemapCell{text: " "}
+			g.cells[y][x] = treemapCell{text: " ", top: -1}
 		}
 	}
-	g.draw(nodes, 0, 0, width, height)
+	g.draw(nodes, 0, 0, width, height, -1, selected, "")
 	g.joins()
 	lines := make([]string, 0, height)
 	for _, row := range g.cells {
@@ -355,7 +375,10 @@ func (m *tuiModel) treemap(nodes []treemapNode) []string {
 		for x := 0; x < len(row); {
 			end := x
 			var run strings.Builder
-			for end < len(row) && row[end].bg == row[x].bg && row[end].bold == row[x].bold && row[end].line == row[x].line {
+			same := func(a, b treemapCell) bool {
+				return a.bg == b.bg && a.bold == b.bold && a.line == b.line && a.selected == b.selected && a.title == b.title
+			}
+			for end < len(row) && same(row[end], row[x]) {
 				run.WriteString(row[end].text)
 				end++
 			}
@@ -368,12 +391,26 @@ func (m *tuiModel) treemap(nodes []treemapNode) []string {
 				if row[x].line {
 					fg = "#0b0b0b"
 				}
-				style = style.Background(lipgloss.Color(row[x].bg)).Foreground(lipgloss.Color(fg)).Bold(row[x].bold)
+				if row[x].selected && row[x].line {
+					fg = "#ffffff"
+				}
+				style = style.Background(lipgloss.Color(row[x].bg)).Foreground(lipgloss.Color(fg)).Bold(row[x].bold || row[x].selected)
+				if row[x].selected && row[x].title {
+					style = style.Reverse(true)
+				}
 			}
 			b.WriteString(style.Render(run.String()))
 			x = end
 		}
 		lines = append(lines, b.String())
 	}
-	return lines
+	return g, lines
+}
+
+// at returns the cell at a column and row of the drawn treemap.
+func (g *treemapGrid) at(x, y int) (treemapCell, bool) {
+	if g == nil || y < 0 || y >= g.height || x < 0 || x >= g.width {
+		return treemapCell{}, false
+	}
+	return g.cells[y][x], true
 }

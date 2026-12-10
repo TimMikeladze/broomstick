@@ -121,7 +121,9 @@ func chartsFixture(t *testing.T) *tuiModel {
 	m := newTUI(context.Background(), report.Root, "", t.TempDir())
 	m.Update(tuiLoaded{report: &report})
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
-	m.openTab(chartsTab)
+	if load := m.openTab(chartsTab); load != nil {
+		m.Update(load())
+	}
 	return m
 }
 
@@ -170,7 +172,7 @@ func TestTreemapNestsAndCollapsesFolders(t *testing.T) {
 	if strings.Join(names, ",") != "src/,vendor/,Rest" || sum != 600 {
 		t.Fatalf("dev/app/ children %v sum %d", names, sum)
 	}
-	lines := m.treemap(nodes)
+	_, lines := m.treemap(nodes, 0)
 	text := ansi.Strip(strings.Join(lines, "\n"))
 	for _, want := range []string{"dev/app/ 600 B", "src/", "old/", "┴"} {
 		if !strings.Contains(text, want) {
@@ -195,5 +197,53 @@ func TestSquarifyCoversTheRectangle(t *testing.T) {
 	}
 	if math.Abs(area-800) > 1e-6 {
 		t.Fatalf("area %v, want 800", area)
+	}
+}
+
+func TestTUIChartsTreemapIsExplorable(t *testing.T) {
+	m := chartsFixture(t)
+	if v := m.View(); v.MouseMode != tea.MouseModeCellMotion {
+		t.Fatal("Charts should report mouse clicks")
+	}
+	press(m, 'j', "j")
+	if m.chartSel != 1 || m.chartNodes[1].path != "/example/old" {
+		t.Fatalf("j selected %d", m.chartSel)
+	}
+	if first, _ := m.chartDetail(); !strings.Contains(ansi.Strip(first), "~/old/ · 300 B · 30%") {
+		t.Fatalf("detail %q", first)
+	}
+	// old/ has no saved subfolders, so opening it reads the folder.
+	m.direct["/example/old"] = nil
+	press(m, tea.KeyEnter, "")
+	if m.tab != chartsTab || m.path != "/example/old" {
+		t.Fatalf("Enter opened %s on %s", m.path, tuiTabs[m.tab])
+	}
+	press(m, tea.KeyBackspace, "")
+	if m.path != "/example" || m.chartSel != 1 {
+		t.Fatalf("Backspace returned to %s with %d selected", m.path, m.chartSel)
+	}
+
+	// A click opens the deepest folder under the pointer. The treemap's
+	// first row sits below the screen header and the chart lines above it.
+	m.textLines()
+	navigation, _ := m.navigation()
+	y := len(m.screenHeader(navigation)) + m.chartMapLine - m.textOffset + 1
+	cell, _ := m.chartMap.at(0, 1)
+	if cell.path != "/example/dev/app/src" {
+		t.Fatalf("cell under the first nested box is %q", cell.path)
+	}
+	m.direct["/example/dev/app/src"] = nil
+	m.Update(tea.MouseClickMsg{X: 2, Y: y, Button: tea.MouseLeft})
+	if m.path != "/example/dev/app/src" || m.tab != chartsTab {
+		t.Fatalf("click opened %s", m.path)
+	}
+	m.Update(tea.MouseClickMsg{X: 2, Y: y, Button: tea.MouseRight})
+	if m.path != "/example/dev/app" {
+		t.Fatalf("right click went to %s", m.path)
+	}
+
+	press(m, '1', "1")
+	if v := m.View(); v.MouseMode != tea.MouseModeNone {
+		t.Fatal("other views should leave the mouse to the terminal")
 	}
 }

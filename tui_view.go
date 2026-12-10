@@ -20,6 +20,10 @@ var (
 func (m *tuiModel) View() tea.View {
 	view := tea.NewView(m.render())
 	view.AltScreen = true
+	// Mouse reporting only on Charts, so other views keep text selection.
+	if m.tab == chartsTab && !m.help && !m.pickingBaseline && m.pendingRemoval == nil {
+		view.MouseMode = tea.MouseModeCellMotion
+	}
 	view.WindowTitle = "Disk Audit"
 	return view
 }
@@ -201,6 +205,9 @@ func (m *tuiModel) detail() (string, string) {
 		}
 		return titleStyle.Render(m.fit(m.status)), m.fit(note)
 	}
+	if m.tab == chartsTab {
+		return m.chartDetail()
+	}
 	row, ok := m.selected()
 	if !ok {
 		return "", ""
@@ -253,7 +260,7 @@ func (m *tuiModel) contextKeys() string {
 	case apfsTab:
 		return "↑↓ scroll · PgUp/PgDn page"
 	case chartsTab:
-		return "↑↓ scroll · 2 browse picks the folder chart · o cleanup age"
+		return "↑↓ select · Enter open · Backspace up · click a box · PgUp/PgDn scroll · o age"
 	case findTab:
 		return mark + "d review · Enter open/reveal · / edit"
 	case coverageTab:
@@ -549,6 +556,8 @@ var tuiHelp = []string{
 	"7 / f Find           8 / i Coverage",
 	"9                   Pending Deletion",
 	"0 / c               Charts",
+	"Charts ↑↓ / Enter   Select / open a box",
+	"Charts click        Open the folder clicked",
 	"Tab / Shift+Tab     Switch views",
 	"↑ ↓ / j k           Move",
 	"PgUp / PgDn         Page",

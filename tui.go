@@ -72,6 +72,12 @@ type tuiModel struct {
 	baselineCursor, baselineOffset            int
 	help                                      bool
 	helpOffset, textOffset                    int
+	// Charts treemap: the selected top-level box, the drawn grid and the
+	// chart lines where the grid and its size list start.
+	chartSel, chartMapLine, chartLegendLine int
+	chartMap                                *treemapGrid
+	chartNodes                              []treemapNode
+	chartTotal                              int64
 }
 
 type tuiLoaded struct {
@@ -211,6 +217,10 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tickTUI()
 	case tea.KeyPressMsg:
 		return m, m.key(msg)
+	case tea.MouseClickMsg:
+		return m, m.chartClick(tea.Mouse(msg))
+	case tea.MouseWheelMsg:
+		m.chartWheel(tea.Mouse(msg))
 	case tea.PasteMsg:
 		if m.filtering {
 			m.setFilter(m.filter + strings.TrimSpace(msg.Content))
@@ -264,6 +274,8 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.tab == browseTab && m.path == msg.path {
 			m.rebuild()
 			m.reveal(msg.reveal)
+		} else if m.tab == chartsTab {
+			m.path, m.chartSel = msg.path, 0
 		} else {
 			m.showFolder(msg.path, msg.reveal)
 		}
@@ -348,6 +360,11 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	m.status = ""
+	if m.tab == chartsTab {
+		if cmd, ok := m.chartKey(key); ok {
+			return cmd
+		}
+	}
 	if m.tab == apfsTab || m.tab == chartsTab {
 		if moveCursor(key, &m.textOffset, len(m.textLines())-m.bodyHeight()+1, m.bodyHeight()) {
 			m.clampScroll()

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -193,7 +194,13 @@ func (m *tuiModel) chartLines() []string {
 				fmt.Sprintf(" %.0f%% used", used*100)),
 			m.fit(fmt.Sprintf("  %s free of %s", humanBytes(m.available()), humanBytes(r.Space.Total))), "")
 	}
-	lines = append(lines, m.folderChart()...)
+	m.chartMap, m.chartNodes = nil, nil
+	folder := m.folderChart()
+	if m.chartMap != nil {
+		m.chartMapLine += len(lines)
+		m.chartLegendLine += len(lines)
+	}
+	lines = append(lines, folder...)
 	lines = append(lines, m.categoryChart()...)
 	var files []chartBar
 	for _, f := range r.Files {
@@ -268,17 +275,25 @@ func (m *tuiModel) folderChart() []string {
 	for _, n := range nodes {
 		total += n.value
 	}
+	m.chartSel = max(0, min(m.chartSel, len(nodes)-1))
+	m.chartNodes, m.chartTotal = nodes, total
 	labelWidth, barWidth := m.chartWidths()
-	lines := []string{m.chartTitle("Folders in " + shortPath(m.path, r.Home) + " · follows Browse")}
-	lines = append(lines, m.treemap(nodes)...)
-	for _, n := range nodes {
+	lines := []string{m.chartTitle("Folders in " + shortPath(m.path, r.Home))}
+	grid, rows := m.treemap(nodes, m.chartSel)
+	m.chartMap, m.chartMapLine, m.chartLegendLine = grid, len(lines), len(lines)+len(rows)
+	lines = append(lines, rows...)
+	for i, n := range nodes {
 		key := n.style().Render("█")
 		if n.tone == toneFiles {
 			key = mutedStyle.Render("░")
 		}
-		line := "  " + key + " " + padRight(tailFit(display(n.name), labelWidth+barWidth-2), labelWidth+barWidth-2) +
-			fmt.Sprintf("%10s %5s", humanBytes(n.value), sharePercent(n.value, total))
-		lines = append(lines, m.fitStyled(line))
+		name := padRight(tailFit(display(n.name), labelWidth+barWidth-2), labelWidth+barWidth-2)
+		values := fmt.Sprintf("%10s %5s", humanBytes(n.value), sharePercent(n.value, total))
+		if i == m.chartSel {
+			lines = append(lines, m.fitStyled("› "+key+activeStyle.Render(" "+name+values)))
+			continue
+		}
+		lines = append(lines, m.fitStyled("  "+key+" "+name+values))
 	}
 	return append(lines, "")
 }
@@ -374,4 +389,147 @@ func sharePercent(part, total int64) string {
 		return "<1%"
 	}
 	return fmt.Sprintf("%.0f%%", share*100)
+}
+
+// chartKey handles treemap keys on Charts. ↑↓ move between top-level boxes
+// and keep the size list row in view; Enter and Backspace move the treemap,
+// and Browse with it, into and out of folders.
+func (m *tuiModel) chartKey(key string) (tea.Cmd, bool) {
+	m.textLines()
+	switch key {
+	case "up", "k", "down", "j":
+		if len(m.chartNodes) == 0 {
+			return nil, false
+		}
+		if key == "up" || key == "k" {
+			m.chartSel = max(0, m.chartSel-1)
+		} else {
+			m.chartSel = min(len(m.chartNodes)-1, m.chartSel+1)
+		}
+		m.revealChart()
+		return nil, true
+	case "enter":
+		if m.chartSel >= len(m.chartNodes) {
+			return nil, true
+		}
+		node := m.chartNodes[m.chartSel]
+		if node.path == "" {
+			m.status = node.name + " spans several folders · open " + shortPath(m.path, m.report.Home) + " in Browse"
+			return nil, true
+		}
+		return m.chartOpen(node.path), true
+	case "backspace":
+		if m.path == m.root || m.report == nil {
+			return nil, true
+		}
+		from := m.path
+		m.path, m.chartSel = filepath.Dir(m.path), 0
+		m.textLines()
+		for i, n := range m.chartNodes {
+			if n.path == from || strings.HasPrefix(from, n.path+"/") {
+				m.chartSel = i
+				break
+			}
+		}
+		m.revealChart()
+		return nil, true
+	}
+	return nil, false
+}
+
+// chartOpen shows path in the treemap. Folders below the saved depth are
+// read with a scoped scan, as in Browse.
+func (m *tuiModel) chartOpen(path string) tea.Cmd {
+	if m.report == nil || path == "" {
+		return nil
+	}
+	m.chartSel = 0
+	if _, ok := m.index[path]; ok {
+		m.path = path
+		m.revealChart()
+		return nil
+	}
+	if _, ok := m.direct[path]; ok {
+		m.path = path
+		m.revealChart()
+		return nil
+	}
+	return m.openFolder(path, "")
+}
+
+// revealChart scrolls so the treemap title and the selected size row show,
+// preferring the size row when both do not fit.
+func (m *tuiModel) revealChart() {
+	m.textLines()
+	if m.chartMap == nil {
+		return
+	}
+	row := m.chartLegendLine + m.chartSel
+	m.textOffset = min(m.textOffset, max(0, m.chartMapLine-1))
+	if row >= m.textOffset+m.bodyHeight() {
+		m.textOffset = row - m.bodyHeight() + 1
+	}
+	m.clampScroll()
+}
+
+// chartCell maps a screen position to a treemap cell.
+func (m *tuiModel) chartCell(mouse tea.Mouse) (treemapCell, bool) {
+	if m.tab != chartsTab || m.report == nil || m.help || m.pickingBaseline || m.pendingRemoval != nil {
+		return treemapCell{}, false
+	}
+	navigation, _ := m.navigation()
+	line := mouse.Y - len(m.screenHeader(navigation)) + m.textOffset
+	if line < m.textOffset || line >= m.textOffset+m.bodyHeight() {
+		return treemapCell{}, false
+	}
+	m.textLines()
+	return m.chartMap.at(mouse.X-2, line-m.chartMapLine)
+}
+
+// chartClick opens the deepest folder under a left click. A box without a
+// folder of its own only becomes selected. A right click goes up a level.
+func (m *tuiModel) chartClick(mouse tea.Mouse) tea.Cmd {
+	if m.loading != "" {
+		return nil
+	}
+	if mouse.Button == tea.MouseRight && m.tab == chartsTab {
+		cmd, _ := m.chartKey("backspace")
+		return cmd
+	}
+	cell, ok := m.chartCell(mouse)
+	if !ok || mouse.Button != tea.MouseLeft || cell.top < 0 {
+		return nil
+	}
+	m.status = ""
+	m.chartSel = cell.top
+	return m.chartOpen(cell.path)
+}
+
+func (m *tuiModel) chartWheel(mouse tea.Mouse) {
+	if m.tab != chartsTab {
+		return
+	}
+	switch mouse.Button {
+	case tea.MouseWheelUp:
+		m.textOffset -= 3
+	case tea.MouseWheelDown:
+		m.textOffset += 3
+	}
+	m.clampScroll()
+}
+
+func (m *tuiModel) chartDetail() (string, string) {
+	if m.chartSel >= len(m.chartNodes) {
+		return "", ""
+	}
+	n := m.chartNodes[m.chartSel]
+	first := n.name + " · " + humanBytes(n.value) + " · " + sharePercent(n.value, m.chartTotal)
+	if n.path != "" {
+		first = shortPath(n.path, m.report.Home) + "/ · " + humanBytes(n.value) + " · " + sharePercent(n.value, m.chartTotal)
+	}
+	second := "Enter open · Backspace up"
+	if n.path == "" {
+		second = "Not one folder · Backspace up"
+	}
+	return m.fit(first), m.fit(second)
 }
