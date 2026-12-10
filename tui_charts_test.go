@@ -214,6 +214,64 @@ func TestTreemapNestsAndCollapsesFolders(t *testing.T) {
 	}
 }
 
+func TestTreemapFoldsThinTopLevelBoxes(t *testing.T) {
+	nodes := []treemapNode{
+		{name: "big/", value: 9_000, tone: 0},
+		{name: "small/", value: 60, tone: 1},
+		{name: "Files and small folders", value: 40, tone: toneFiles},
+	}
+	thin := thinTop(nodes, 40, 8)
+	if thin != 1 {
+		t.Fatalf("thinTop = %d, want the small folder", thin)
+	}
+	nodes = foldTop(nodes, thin)
+	if len(nodes) != 3 || nodes[1].name != "Other 1 folder" || nodes[1].value != 60 || nodes[2].tone != toneFiles {
+		t.Fatalf("folded nodes %+v", nodes)
+	}
+	if thinTop(nodes, 40, 8) != -1 {
+		t.Fatal("folded map still has a thin folder")
+	}
+	nodes = foldTop(append(nodes[:1:1], treemapNode{name: "clip.mov", value: 5, tone: 2}, nodes[1], nodes[2]), 1)
+	if nodes[1].name != "Other 2 items" || nodes[1].value != 65 {
+		t.Fatalf("folding a file gave %+v", nodes[1])
+	}
+}
+
+func TestTreemapShadesStayDistinctIn256Colors(t *testing.T) {
+	m := chartsFixture(t)
+	m.cubeColor = true
+	nodes := m.treemapNodes("/example", 1_000, len(treemapFills), true)
+	g, _ := m.treemap(nodes, 0, 0, 1_000)
+	fills := map[string]string{}
+	for _, row := range g.cells {
+		for _, c := range row {
+			if c.gutter || c.top != 0 || c.bg == "" {
+				continue
+			}
+			if c.bg != cubeColor(c.bg) && c.bg != cubeRest {
+				t.Fatalf("%s is not a color-cube entry", c.bg)
+			}
+			if luminance(c.bg) < .02 {
+				t.Fatalf("%s is near black", c.bg)
+			}
+			if prev, ok := fills[c.bg]; ok && prev != c.path && c.path != "/example/dev/app" && prev != "/example/dev/app" {
+				t.Fatalf("%s and %s share %s", prev, c.path, c.bg)
+			}
+			fills[c.bg] = c.path
+		}
+	}
+	if len(fills) < 3 {
+		t.Fatalf("dev/app/ drew %d colors, want header, src/ and vendor/ apart: %v", len(fills), fills)
+	}
+	seen := map[string]bool{}
+	for _, c := range treemapFills256 {
+		if seen[c] || cubeColor(c) != c || 1.05/(luminance(c)+.05) < 4.5 {
+			t.Errorf("256-color fill %s repeats, is off the cube or is too light", c)
+		}
+		seen[c] = true
+	}
+}
+
 func TestTreemapLabelsFit(t *testing.T) {
 	for _, c := range []struct {
 		width int

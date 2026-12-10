@@ -32,6 +32,9 @@ type treemapNode struct {
 	value      int64
 	tone       int
 	children   []treemapNode
+	// count is how many folders "Other" holds; files says some are files.
+	count int
+	files bool
 }
 
 func (n treemapNode) fill() string {
@@ -47,6 +50,60 @@ func (n treemapNode) fill() string {
 func (n treemapNode) style() lipgloss.Style {
 	return lipgloss.NewStyle().Foreground(lipgloss.Color(n.fill()))
 }
+
+// treemapFills256 stand in for treemapFills on a 256-color terminal. Each is
+// a color-cube entry picked by hand, because the nearest entry to two fills
+// can be the same (pink and red both land on #d7005f) or fail 4.5:1.
+var treemapFills256 = []string{
+	"#005fd7", "#af5f00", "#00875f", "#875f00", "#d7005f", "#008700", "#875fd7",
+	"#d70000", "#005f87", "#8700af", "#5f5f00", "#875f5f", "#5f5f87",
+}
+
+var cubeLevels = []float64{0, 95, 135, 175, 215, 255}
+
+// cubeColor is the nearest of the 216 colors in the xterm color cube. A
+// terminal limited to 256 colors shows that color, so the treemap picks
+// with it in mind instead of letting two shades round to one.
+func cubeColor(c string) string {
+	if c == "" {
+		return c
+	}
+	var out [3]int
+	for i, v := range hexRGB(c) {
+		best := 0
+		for j, l := range cubeLevels {
+			if math.Abs(l-v) < math.Abs(cubeLevels[best]-v) {
+				best = j
+			}
+		}
+		out[i] = int(cubeLevels[best])
+	}
+	return fmt.Sprintf("#%02x%02x%02x", out[0], out[1], out[2])
+}
+
+// cubeShade is the cube color for a hue, saturation and lightness, darkened
+// until white text on it clears 4.5:1. It returns "" when that leaves a
+// near-black color, which would read as a hole in the map.
+func cubeShade(h, s, l float64) string {
+	for ; l > .1; l -= .03 {
+		c := cubeColor(hslToHex(math.Mod(h+360, 360), s, l))
+		if 1.05/(luminance(c)+.05) >= 4.5 {
+			if luminance(c) < .02 {
+				return ""
+			}
+			return c
+		}
+	}
+	return ""
+}
+
+// Neutral fills on a 256-color terminal, from its gray ramp, since the
+// nearest cube color to a tinted gray can land on another hue.
+const (
+	cubeOther = "#585858"
+	cubeRest  = "#444444"
+	cubeFiles = "#3a3a3a"
+)
 
 // childShifts turn a folder's hue a little for each nested box in size
 // order, so neighbors differ while staying in the parent's family.
@@ -169,7 +226,9 @@ func (m *tuiModel) treemapNodes(path string, total int64, limit int, nested bool
 		nodes = append(nodes, node)
 	}
 	if other > 0 {
-		nodes = append(nodes, treemapNode{name: fmt.Sprintf("Other %d folders", len(children)-len(nodes)), value: other, tone: toneOther})
+		n := treemapNode{value: other, tone: toneOther, count: len(children) - len(nodes)}
+		n.name = n.otherName()
+		nodes = append(nodes, n)
 	}
 	if rest := total - listed; rest > 0 {
 		name := "Files and small folders"
@@ -179,6 +238,74 @@ func (m *tuiModel) treemapNodes(path string, total int64, limit int, nested bool
 		nodes = append(nodes, treemapNode{name: name, value: rest, tone: toneFiles})
 	}
 	return nodes
+}
+
+func (n treemapNode) otherName() string {
+	noun := "folder"
+	if n.files {
+		noun = "item"
+	}
+	if n.count != 1 {
+		noun += "s"
+	}
+	return fmt.Sprintf("Other %d %s", n.count, noun)
+}
+
+// nodeStyle colors a legend swatch or share bar like the node's box.
+func (m *tuiModel) nodeStyle(n treemapNode) lipgloss.Style {
+	if m.cubeColor && n.tone >= 0 {
+		return lipgloss.NewStyle().Foreground(lipgloss.Color(treemapFills256[n.tone]))
+	}
+	return n.style()
+}
+
+// mapSize is the treemap grid for a requested height: zero picks a height
+// from the width, as on Charts.
+func (m *tuiModel) mapSize(height int) (int, int) {
+	width := m.width - 2
+	if height <= 0 {
+		height = max(6, min(22, width/5))
+	}
+	return width, height
+}
+
+// thinTop returns the first top-level box that a width by height map would
+// draw too thin for a label: under four columns or one row inside its
+// gutters. It returns -1 when every box fits.
+func thinTop(nodes []treemapNode, width, height int) int {
+	if len(nodes) < 2 {
+		return -1
+	}
+	rects := layoutNodes(nodes, frect{1, 0, float64(width - 1), float64(height * 2)}, 1, 0, width, height)
+	for i, n := range nodes {
+		r := rects[i]
+		if n.tone >= 0 && (r[2]-r[0] < 5 || r[3]-r[1] < 2) {
+			return i
+		}
+	}
+	return -1
+}
+
+// foldTop moves top-level node i into "Other", which stays ahead of
+// "Files and small folders".
+func foldTop(nodes []treemapNode, i int) []treemapNode {
+	n := nodes[i]
+	nodes = slices.Delete(slices.Clone(nodes), i, i+1)
+	files := !strings.HasSuffix(n.name, "/")
+	if j := slices.IndexFunc(nodes, func(o treemapNode) bool { return o.tone == toneOther }); j >= 0 {
+		nodes[j].value += n.value
+		nodes[j].count++
+		nodes[j].files = nodes[j].files || files
+		nodes[j].name = nodes[j].otherName()
+		return nodes
+	}
+	other := treemapNode{value: n.value, tone: toneOther, count: 1, files: files}
+	other.name = other.otherName()
+	at := slices.IndexFunc(nodes, func(o treemapNode) bool { return o.tone < 0 })
+	if at < 0 {
+		at = len(nodes)
+	}
+	return slices.Insert(nodes, at, other)
 }
 
 // foldSmall merges nodes that would cover fewer than minimum cells of area
@@ -296,6 +423,75 @@ type treemapGrid struct {
 	tops  map[int][4]int
 	total int64
 	hover int
+	// cube limits colors to the 256-color cube.
+	cube bool
+}
+
+// shades returns the gutter and header colors inside a top-level box. On
+// the color cube a tinted dark rounds to another hue, so the gutter is a
+// gray from the 256-color ramp and the header a darker cube step of the
+// same hue.
+func (g *treemapGrid) shades(n treemapNode) (gutter, header string) {
+	fill := g.topFill(n)
+	if !g.cube {
+		return mixColor(fill, treemapDark, .55), mixColor(fill, treemapDark, .32)
+	}
+	h, s, l := rgbToHSL(hexRGB(fill))
+	for step := .7; step > .3; step -= .1 {
+		if c := cubeShade(h, s, l*step); c != "" && c != fill {
+			return "#262626", c
+		}
+	}
+	return "#262626", cubeColor(mixColor(fill, treemapDark, .32))
+}
+
+// q is c as the terminal will show it.
+func (g *treemapGrid) q(c string) string {
+	if g.cube {
+		return cubeColor(c)
+	}
+	return c
+}
+
+// topFill is a top-level node's fill.
+func (g *treemapGrid) topFill(n treemapNode) string {
+	switch {
+	case !g.cube:
+		return n.fill()
+	case n.tone >= 0:
+		return treemapFills256[n.tone]
+	case n.tone == toneOther:
+		return cubeOther
+	}
+	return cubeFiles
+}
+
+// childFill is the fill of the rank-th nested box of parent. On a 256-color
+// terminal it walks small hue and lightness steps until it finds a cube
+// color that used, the colors of the header, the gutter and the boxes
+// touching this one, doesn't hold.
+func (g *treemapGrid) childFill(parent treemapNode, rank int, used map[string]bool) string {
+	if !g.cube {
+		return childFill(parent.fill(), rank)
+	}
+	h, s, l := rgbToHSL(hexRGB(parent.fill()))
+	s = min(s, .62)
+	first := ""
+	for _, shift := range []float64{0, 14, -14, 26, -26, 40, -40} {
+		for _, dl := range []float64{0, .1, -.08, .18, -.15} {
+			c := cubeShade(h+shift, s, min(l+dl, .7))
+			if c == "" {
+				continue
+			}
+			if first == "" {
+				first = c
+			}
+			if !used[c] {
+				return c
+			}
+		}
+	}
+	return first
 }
 
 // Colors for boxes that are not one folder, and for gutters drawn on a
@@ -397,9 +593,11 @@ func fitSize(n int64, width int) string {
 func (g *treemapGrid) draw(nodes []treemapNode, x0, y0, x1, y1, top int, parent treemapNode) {
 	nested := top >= 0
 	gutter := ""
+	var header string
 	if nested {
-		gutter = mixColor(parent.fill(), treemapDark, .55)
+		gutter, header = g.shades(parent)
 	}
+	placed := map[int]string{}
 	area := frect{float64(x0), float64(y0 * 2), float64(x1 - x0), float64((y1 - y0) * 2)}
 	rects := layoutNodes(nodes, area, x0, y0, x1, y1)
 	// A nested folder too thin for a label reads as a glitch, so it joins
@@ -431,12 +629,22 @@ func (g *treemapGrid) draw(nodes []treemapNode, x0, y0, x1, y1, top int, parent 
 		if path == "" {
 			path = parent.path
 		}
-		fill := n.fill()
+		fill := g.topFill(n)
 		if nested && n.tone >= 0 {
-			fill = childFill(parent.fill(), i)
+			used := map[string]bool{gutter: true, header: true}
+			for j, f := range placed {
+				if touching(rects[i], rects[j]) {
+					used[f] = true
+				}
+			}
+			fill = g.childFill(parent, i, used)
+			placed[i] = fill
 		}
 		if n.tone == toneRest {
 			fill = mixColor(parent.fill(), treemapFiles, .72)
+			if g.cube {
+				fill = cubeRest
+			}
 		}
 		g.boxes = append(g.boxes, treemapBox{name: n.name, path: path, value: n.value, top: index, own: n.path != ""})
 		cell := treemapCell{top: index, path: path, box: len(g.boxes) - 1}
@@ -458,7 +666,7 @@ func (g *treemapGrid) draw(nodes []treemapNode, x0, y0, x1, y1, top int, parent 
 			share = sharePercent(n.value, g.total)
 		}
 		if len(n.children) > 0 && iy1-iy0 >= 4 && ix1-ix0 >= 12 {
-			header := mixColor(fill, treemapDark, .32)
+			_, header := g.shades(n)
 			g.header(ix0, iy0, ix1, header, n.name, n.value, share, pad)
 			g.draw(foldSmall(n.children, float64((ix1-ix0)*(iy1-iy0-1)), 16), ix0, iy0+1, ix1, iy1, index, n)
 			continue
@@ -481,6 +689,13 @@ func (g *treemapGrid) draw(nodes []treemapNode, x0, y0, x1, y1, top int, parent 
 			g.label(ix0+pad, iy0, ix1, text, fg, bold)
 		}
 	}
+}
+
+// touching reports whether two boxes share part of an edge.
+func touching(a, b [4]int) bool {
+	overlapX := a[0] < b[2] && b[0] < a[2]
+	overlapY := a[1] < b[3] && b[1] < a[3]
+	return overlapY && (a[2] == b[0] || b[2] == a[0]) || overlapX && (a[3] == b[1] || b[3] == a[1])
 }
 
 // layoutNodes squarifies nodes into area and snaps each rectangle to whole
@@ -555,7 +770,7 @@ func (g *treemapGrid) frame(selected int, plain bool) {
 		}
 		return
 	}
-	sel := treemapSelect()
+	sel := g.q(treemapSelect())
 	for y := b; y < d; y++ {
 		for _, x := range []int{a - 1, c - 1} {
 			if x >= 0 && g.cells[y][x].gutter {
@@ -636,14 +851,11 @@ func boxGlyph(up, down, left, right, vertical bool) string {
 // selected box is framed on every side. Without color, gutters fall back to
 // box-drawing rules. The grid is returned for mouse hit testing.
 func (m *tuiModel) treemap(nodes []treemapNode, selected, height int, total int64) (*treemapGrid, []string) {
-	width := m.width - 2
-	if height <= 0 {
-		height = max(6, min(22, width/5))
-	}
+	width, height := m.mapSize(height)
 	if width < 12 {
 		return nil, nil
 	}
-	g := &treemapGrid{width: width, height: height, cells: make([][]treemapCell, height), tops: map[int][4]int{}, total: total, hover: -1}
+	g := &treemapGrid{width: width, height: height, cells: make([][]treemapCell, height), tops: map[int][4]int{}, total: total, hover: -1, cube: m.cubeColor}
 	for y := range g.cells {
 		g.cells[y] = make([]treemapCell, width)
 		for x := range g.cells[y] {
@@ -730,7 +942,13 @@ func (c cellStyle) style(plain bool) lipgloss.Style {
 func (g *treemapGrid) shown(x, y int) string {
 	c := g.cells[y][x]
 	if g.hover >= 0 && c.box == g.hover && !c.gutter {
-		return mixColor(c.bg, "#ffffff", .14)
+		// On the color cube a light tint can round back to the fill, so
+		// it grows until the color changes.
+		for t := .14; t < 1; t += .08 {
+			if lit := g.q(mixColor(c.bg, "#ffffff", t)); lit != c.bg {
+				return lit
+			}
+		}
 	}
 	return c.bg
 }

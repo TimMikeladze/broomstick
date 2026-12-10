@@ -286,20 +286,32 @@ func (m *tuiModel) folderMap(fill int) []string {
 	for _, n := range nodes {
 		total += n.value
 	}
-	m.chartSel = max(0, min(m.chartSel, len(nodes)-1))
-	m.chartNodes, m.chartTotal = nodes, total
+	m.chartTotal = total
 	_, barWidth := m.chartWidths()
 	var lines []string
-	height, legend := 0, true
-	if fill > 0 {
-		legend = fill-len(nodes) >= 10
-		height = fill
-		if legend {
-			height -= len(nodes)
-		}
-	} else {
+	if fill == 0 {
 		lines = append(lines, m.chartTitle("Folders in "+shortPath(m.path, r.Home)))
 	}
+	// The map's height depends on whether the size list fits below it, and
+	// the list shrinks as boxes too thin for a label fold into "Other".
+	height, legend := 0, true
+	for {
+		if fill > 0 {
+			legend = fill-len(nodes) >= 10
+			height = fill
+			if legend {
+				height -= len(nodes)
+			}
+		}
+		width, h := m.mapSize(height)
+		thin := thinTop(nodes, width, h)
+		if thin < 0 || width < 12 {
+			break
+		}
+		nodes = foldTop(nodes, thin)
+	}
+	m.chartSel = max(0, min(m.chartSel, len(nodes)-1))
+	m.chartNodes = nodes
 	grid, rows := m.treemap(nodes, m.chartSel, height, total)
 	m.chartMap, m.chartMapLine, m.chartLegendLine = grid, len(lines), len(lines)+len(rows)
 	lines = append(lines, rows...)
@@ -309,7 +321,7 @@ func (m *tuiModel) folderMap(fill int) []string {
 	barWidth = min(barWidth, 24)
 	nameWidth := max(10, m.width-1-barWidth-22)
 	for i, n := range nodes {
-		key := n.style().Render("█")
+		key := m.nodeStyle(n).Render("█")
 		if n.tone == toneFiles {
 			key = mutedStyle.Render("░")
 		}
@@ -320,7 +332,7 @@ func (m *tuiModel) folderMap(fill int) []string {
 		}
 		bar := ""
 		if barWidth >= 4 {
-			bar = meterBar(share, barWidth, n.style()) + " "
+			bar = meterBar(share, barWidth, m.nodeStyle(n)) + " "
 		}
 		values := fmt.Sprintf("%10s %5s", humanBytes(n.value), sharePercent(n.value, total))
 		if i == m.chartSel {

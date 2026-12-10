@@ -117,6 +117,9 @@ type tuiModel struct {
 	// plainColor is set when the terminal shows no color, so treemap
 	// gutters fall back to box-drawing rules.
 	plainColor bool
+	// cubeColor is set on a 256-color terminal, so treemap shades are
+	// picked from the colors it can show.
+	cubeColor bool
 }
 
 type tuiLoaded struct {
@@ -313,6 +316,7 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.chartHover(tea.Mouse(msg))
 	case tea.ColorProfileMsg:
 		m.plainColor = msg.Profile <= colorprofile.Ascii
+		m.cubeColor = msg.Profile == colorprofile.ANSI256 || msg.Profile == colorprofile.ANSI
 	case tea.PasteMsg:
 		switch {
 		case m.palette != nil:
