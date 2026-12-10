@@ -35,7 +35,7 @@ The selected row's full path, allocated, private and logical sizes with bars, mo
 
 ## Scan feedback
 
-Scans no longer block the keyboard when a report is already loaded. The title bar shows a spinner, progress against the previous scan's entry count, the entry count and elapsed time. The first scan fills the body with the entry count, entries per second, elapsed time and the path being read. A rescan keeps the open tab, folder and selection when they still exist. Deletion waits for a running scan, and `r` waits for a running deletion.
+Scans no longer block the keyboard when a report is already loaded. The title bar shows a spinner, progress against the previous scan's entry count, the entry count and elapsed time. The first scan fills the body with the entry count, entries per second, elapsed time and the path being read. Above that, a broom sweeps the floor under the wordmark when the terminal has room (see [Logo animations](logo.md)). A rescan keeps the open tab, folder and selection when they still exist. Deletion waits for a running scan, and `r` waits for a running deletion.
 
 ## Item actions
 

@@ -1072,6 +1072,7 @@ func (m *tuiModel) welcome(height int) []string {
 		}
 		lines = append(lines, "", keyHints("r", "scan "+display(m.root), "q", "quit"))
 	}
+	lines = append(m.welcomeLogo(height-len(lines), now), lines...)
 	top := max(0, (height-len(lines))/3)
 	out := make([]string, 0, height)
 	for range top {
@@ -1084,6 +1085,31 @@ func (m *tuiModel) welcome(height int) []string {
 		out[i] = m.fitStyled(out[i])
 	}
 	return out
+}
+
+// welcomeLogo draws the logo above the welcome text when there is room: the
+// wordmark and a sweeping broom during a scan, the rocking broom while a scan
+// opens, and the wordmark over a dusty floor when no scan is loaded. Frames
+// stand still when no scan is loaded because the screen redraws once a second.
+func (m *tuiModel) welcomeLogo(room int, now time.Time) []string {
+	const indent = 3 // welcome's two-space margin plus fit's last column
+	full := m.width >= logoWidth+indent && room >= 12
+	compact := m.width >= swishWidth+indent && room >= 5
+	var logo *logoCanvas
+	switch {
+	case m.scanning && full:
+		logo = logoSweep(logoFrame(m.scanStarted, now))
+	case m.scanning || m.loading != "":
+		if compact {
+			logo = logoSwish(int(now.UnixMilli() / logoFrameTime.Milliseconds()))
+		}
+	case full:
+		logo = logoSweep(0)
+	}
+	if logo == nil {
+		return nil
+	}
+	return append(logo.styled(), "")
 }
 
 var tuiHelp = []string{
