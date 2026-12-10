@@ -59,6 +59,10 @@ Overview shows how full the volume is, how much the cleanup candidates hold, wha
 
 In a terminal 100 columns or wider, a pane on the right describes the selected row: its sizes, age, category, cleanup advice, mark state and largest subfolders. Press `?` for all shortcuts or `q` to quit. Scans are saved in `~/Library/Application Support/broomstick` and contain local paths. Scans saved under the old name, `disk-audit`, move there on the first launch.
 
+The treemap draws each folder as a box sized by its allocation, with its own subfolders nested inside when there's room. ↑↓ select a top-level box, Enter or a click opens it, and Backspace or a right click goes up. Hovering a box shows its path, size and share below the map. Folders too small to label fold into "Other", and Space marks the selected folder for the Queue.
+
+![Browse as a treemap of the home folder, with workspace/ selected and the size list below](docs/screenshots/treemap.png)
+
 If you see access errors for folders you need, press `F` to open **System Settings → Privacy & Security → Full Disk Access** and allow your terminal. Reopen the terminal, launch Broomstick, and press `r`.
 
 ## Review cleanup
