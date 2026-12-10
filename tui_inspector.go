@@ -158,6 +158,8 @@ func (m *tuiModel) inspector(width, height int) []string {
 		wrap("Last deletion failed: "+row.note, badStyle.Render)
 	case m.tab == markedTab:
 		field("Queue", "Marked · Space unmarks")
+	case m.tab == agentsTab && covering != "":
+		field("Queue", warnStyle.Render("Marked in Queue"))
 	case covering == itemPath:
 		field("Queue", badStyle.Render("Marked")+mutedStyle.Render(" · Space unmarks"))
 	case covering != "":

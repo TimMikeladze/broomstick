@@ -13,7 +13,7 @@ type agentFolder struct {
 // agentFolders are home-relative and never nested inside one another, so
 // their sizes add up without counting anything twice.
 var agentFolders = []agentFolder{
-	{"Claude Code", ".claude", "Transcripts in projects/ older than cleanupPeriodDays in settings.json (30 days by default) are deleted when Claude Code starts."},
+	{"Claude Code", ".claude", "Claude Code deletes transcripts in projects/ once they are older than cleanupPeriodDays in settings.json, 30 days by default."},
 	{"Claude app", "Library/Application Support/Claude", ""},
 	{"Codex", ".codex", "Transcripts are in sessions/. Remove worktrees through Codex or git worktree remove."},
 	{"ChatGPT app", "Library/Application Support/com.openai.chat", ""},

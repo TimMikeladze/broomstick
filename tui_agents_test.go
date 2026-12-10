@@ -54,6 +54,11 @@ func TestTUIAgentsListsAgentFolders(t *testing.T) {
 	if m.canMark() {
 		t.Error("agent folders can be marked")
 	}
+	m.marked = map[string]tuiRemovalTarget{claude: {path: claude}}
+	if got := ansi.Strip(m.render()); !strings.Contains(got, "Marked in Queue") || strings.Contains(got, "Space unmarks") {
+		t.Errorf("inspector queue state on Agents:\n%s", got)
+	}
+	m.marked = nil
 	press(m, '/', "/")
 	for _, r := range "codex" {
 		press(m, r, string(r))
