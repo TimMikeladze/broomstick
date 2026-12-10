@@ -272,6 +272,22 @@ func TestTreemapShadesStayDistinctIn256Colors(t *testing.T) {
 	}
 }
 
+func TestTreemapFolderOfOnlyRestIsOneBox(t *testing.T) {
+	m := chartsFixture(t)
+	nodes := []treemapNode{
+		{name: "Downloads/", path: "/example/Downloads", value: 900, tone: 0, children: []treemapNode{
+			{name: "tiny/", path: "/example/Downloads/tiny", value: 2, tone: 0},
+			{name: "Rest", value: 898, tone: toneRest},
+		}},
+		{name: "old/", path: "/example/old", value: 100, tone: 1},
+	}
+	_, lines := m.treemap(nodes, 1, 0, 1_000)
+	text := ansi.Strip(strings.Join(lines, "\n"))
+	if !strings.Contains(text, "Downloads/") || strings.Contains(text, "Rest") || strings.Contains(text, "tiny/") {
+		t.Fatalf("Downloads/ should draw as one box after tiny/ folds:\n%s", text)
+	}
+}
+
 func TestTreemapLabelsFit(t *testing.T) {
 	for _, c := range []struct {
 		width int

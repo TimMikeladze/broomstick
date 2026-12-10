@@ -598,25 +598,7 @@ func (g *treemapGrid) draw(nodes []treemapNode, x0, y0, x1, y1, top int, parent 
 		gutter, header = g.shades(parent)
 	}
 	placed := map[int]string{}
-	area := frect{float64(x0), float64(y0 * 2), float64(x1 - x0), float64((y1 - y0) * 2)}
-	rects := layoutNodes(nodes, area, x0, y0, x1, y1)
-	// A nested folder too thin for a label reads as a glitch, so it joins
-	// "Rest" and the folder is laid out again.
-	for nested {
-		thin := -1
-		for i, n := range nodes {
-			r := rects[i]
-			if n.tone >= 0 && (r[2]-r[0] < 5 || r[3]-r[1] < 2) {
-				thin = i
-				break
-			}
-		}
-		if thin < 0 {
-			break
-		}
-		nodes = foldInto(nodes, thin)
-		rects = layoutNodes(nodes, area, x0, y0, x1, y1)
-	}
+	rects := layoutNodes(nodes, frect{float64(x0), float64(y0 * 2), float64(x1 - x0), float64((y1 - y0) * 2)}, x0, y0, x1, y1)
 	for i, n := range nodes {
 		a, b, c, d := rects[i][0], rects[i][1], rects[i][2], rects[i][3]
 		if c <= a || d <= b {
@@ -665,10 +647,15 @@ func (g *treemapGrid) draw(nodes []treemapNode, x0, y0, x1, y1, top int, parent 
 		if !nested && g.total > 0 {
 			share = sharePercent(n.value, g.total)
 		}
+		var children []treemapNode
 		if len(n.children) > 0 && iy1-iy0 >= 4 && ix1-ix0 >= 12 {
+			children = fitChildren(foldSmall(n.children, float64((ix1-ix0)*(iy1-iy0-1)), 16), ix0, iy0+1, ix1, iy1)
+		}
+		// A folder whose boxes all folded into "Rest" draws as one box.
+		if slices.ContainsFunc(children, func(c treemapNode) bool { return c.tone >= 0 }) {
 			_, header := g.shades(n)
 			g.header(ix0, iy0, ix1, header, n.name, n.value, share, pad)
-			g.draw(foldSmall(n.children, float64((ix1-ix0)*(iy1-iy0-1)), 16), ix0, iy0+1, ix1, iy1, index, n)
+			g.draw(children, ix0, iy0+1, ix1, iy1, index, n)
 			continue
 		}
 		w := ix1 - ix0 - pad
@@ -696,6 +683,27 @@ func touching(a, b [4]int) bool {
 	overlapX := a[0] < b[2] && b[0] < a[2]
 	overlapY := a[1] < b[3] && b[1] < a[3]
 	return overlapY && (a[2] == b[0] || b[2] == a[0]) || overlapX && (a[3] == b[1] || b[3] == a[1])
+}
+
+// fitChildren folds nested folders too thin for a label into "Rest", one
+// at a time, laying the folder out again after each, since a thin box reads
+// as a glitch.
+func fitChildren(nodes []treemapNode, x0, y0, x1, y1 int) []treemapNode {
+	area := frect{float64(x0), float64(y0 * 2), float64(x1 - x0), float64((y1 - y0) * 2)}
+	for {
+		rects := layoutNodes(nodes, area, x0, y0, x1, y1)
+		thin := -1
+		for i, n := range nodes {
+			if r := rects[i]; n.tone >= 0 && (r[2]-r[0] < 5 || r[3]-r[1] < 2) {
+				thin = i
+				break
+			}
+		}
+		if thin < 0 {
+			return nodes
+		}
+		nodes = foldInto(nodes, thin)
+	}
 }
 
 // layoutNodes squarifies nodes into area and snaps each rectangle to whole
