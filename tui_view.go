@@ -43,11 +43,11 @@ func (m *tuiModel) render() string {
 	navigation, compact := m.navigation()
 	lines := m.screenHeader(navigation)
 	var body []string
-	if m.tab == apfsTab {
-		all := m.apfsLines()
+	if m.tab == apfsTab || m.tab == chartsTab {
+		all := m.textLines()
 		if len(all) > 0 {
-			end := min(len(all), m.apfsOffset+m.bodyHeight())
-			body = all[m.apfsOffset:end]
+			end := min(len(all), m.textOffset+m.bodyHeight())
+			body = all[m.textOffset:end]
 		}
 	} else {
 		body = m.table()
@@ -138,7 +138,7 @@ func (m *tuiModel) navigation() (string, bool) {
 	var labels []string
 	length := 0
 	for i, name := range names {
-		label := fmt.Sprintf(" %d %s%s", i+1, name, padding)
+		label := fmt.Sprintf(" %d %s%s", (i+1)%10, name, padding)
 		length += len(label)
 		if tuiTab(i) == m.tab {
 			label = activeStyle.Render(label)
@@ -146,7 +146,7 @@ func (m *tuiModel) navigation() (string, bool) {
 		labels = append(labels, label)
 	}
 	if length >= m.width {
-		label := activeStyle.Render(fmt.Sprintf(" %d %s ", m.tab+1, names[m.tab]))
+		label := activeStyle.Render(fmt.Sprintf(" %d %s ", (m.tab+1)%10, names[m.tab]))
 		return ansi.Truncate(label+"  Tab next view", m.width-1, "…"), true
 	}
 	return strings.Join(labels, ""), false
@@ -173,8 +173,8 @@ func (m *tuiModel) overlayPage() int { return max(1, m.height-5) }
 
 func (m *tuiModel) clampScroll() {
 	m.helpOffset = max(0, min(m.helpOffset, len(tuiHelp)-m.overlayPage()))
-	if m.tab == apfsTab {
-		m.apfsOffset = max(0, min(m.apfsOffset, len(m.apfsLines())-m.bodyHeight()))
+	if m.tab == apfsTab || m.tab == chartsTab {
+		m.textOffset = max(0, min(m.textOffset, len(m.textLines())-m.bodyHeight()))
 	}
 }
 
@@ -252,6 +252,8 @@ func (m *tuiModel) contextKeys() string {
 		return "r save a scan · / filter"
 	case apfsTab:
 		return "↑↓ scroll · PgUp/PgDn page"
+	case chartsTab:
+		return "↑↓ scroll · 2 browse picks the folder chart · o cleanup age"
 	case findTab:
 		return mark + "d review · Enter open/reveal · / edit"
 	case coverageTab:
@@ -299,6 +301,8 @@ func (m *tuiModel) subtitle() string {
 		return "Growth between scans" + filter
 	case apfsTab:
 		return "APFS volumes and snapshots"
+	case chartsTab:
+		return "Charts · " + shortPath(m.root, m.report.Home)
 	case findTab:
 		if m.findCategory != "" {
 			return "Find · " + m.findCategory + filter
@@ -544,6 +548,7 @@ var tuiHelp = []string{
 	"5 Growth             6 APFS",
 	"7 / f Find           8 / i Coverage",
 	"9                   Pending Deletion",
+	"0 / c               Charts",
 	"Tab / Shift+Tab     Switch views",
 	"↑ ↓ / j k           Move",
 	"PgUp / PgDn         Page",
@@ -607,6 +612,13 @@ func (m *tuiModel) coverageReason(root string) string {
 		}
 	}
 	return "Some entries were skipped. Press r to retry the scan."
+}
+
+func (m *tuiModel) textLines() []string {
+	if m.tab == chartsTab {
+		return m.chartLines()
+	}
+	return m.apfsLines()
 }
 
 func (m *tuiModel) apfsLines() []string {

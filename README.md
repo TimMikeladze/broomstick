@@ -26,6 +26,7 @@ The first launch scans your Mac's writable Data volume and opens Overview. Later
 | `f` | Search saved paths. |
 | `5` | Compare with an earlier scan. Press `b` to choose a baseline. |
 | `8` | See skipped paths and access errors. |
+| `0` | See charts: volume use, categories, the open Browse folder, largest files, cleanup by action, category change, and free space across saved scans. |
 
 Press `?` for all shortcuts or `q` to quit. Scans are saved in `~/Library/Application Support/disk-audit` and contain local paths.
 

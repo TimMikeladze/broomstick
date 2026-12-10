@@ -69,11 +69,11 @@ func TestTUITabOrderMatchesShortcuts(t *testing.T) {
 	m.Update(tuiLoaded{report: &scanReport{Root: "/example"}})
 	m.Update(tea.WindowSizeMsg{Width: 132, Height: 25})
 	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got,
-		"1 Overview  2 Browse  3 Files  4 Cleanup  5 Growth  6 APFS  7 Find  8 Coverage  9 Pending Deletion (0)") {
+		"1 Overview  2 Browse  3 Files  4 Cleanup  5 Growth  6 APFS  7 Find  8 Coverage  9 Pending Deletion (0)  0 Charts") {
 		t.Fatalf("tab order: %q", got)
 	}
-	for i, tab := range []tuiTab{overviewTab, browseTab, filesTab, cleanupTab, growthTab, apfsTab, findTab, coverageTab, markedTab} {
-		key := rune('1' + i)
+	for i, tab := range []tuiTab{overviewTab, browseTab, filesTab, cleanupTab, growthTab, apfsTab, findTab, coverageTab, markedTab, chartsTab} {
+		key := rune('0' + (i+1)%10)
 		press(m, key, string(key))
 		if m.tab != tab {
 			t.Fatalf("key %c opened %s, want %s", key, tuiTabs[m.tab], tuiTabs[tab])
@@ -82,7 +82,7 @@ func TestTUITabOrderMatchesShortcuts(t *testing.T) {
 	}
 	press(m, tea.KeyTab, "")
 	if m.tab != overviewTab {
-		t.Fatalf("Tab after Pending Deletion opened %s", tuiTabs[m.tab])
+		t.Fatalf("Tab after Charts opened %s", tuiTabs[m.tab])
 	}
 }
 

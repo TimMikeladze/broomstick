@@ -11,3 +11,7 @@ Enter opens the selected folder in Browse and Backspace returns to its parent. U
 3. Update the usage guide and verify the workflow on a fixture in both compact and wide terminals. Cover saved scans missing ranked data, duplicate Find results, incompatible or corrupt history, returning to the selected path, and resize behavior.
 
 Find uses saved paths, so it can miss files outside the rankings and directories below the report depth. Going to a folder reads the live filesystem. Permanent deletion in the terminal starts in Pending Deletion and requires confirmation. See [Bulk cleanup](bulk-cleanup.md) for marking and filtering.
+
+## Charts
+
+`0` or `c` opens Charts, a scrollable page of bar charts drawn from the current scan. It shows volume use, categories by allocation, the subfolders of the folder open in Browse, the largest files, cleanup candidates grouped by action in private bytes, category change since the Growth baseline, and free space and scanned allocation across compatible saved scans. Folder sizes include their children, so the folder chart adds a remainder for files and folders below the scan's size floor. `o` switches the cleanup chart between all ages and seven days or older, the same setting as Cleanup. History plots each scan as a dot between the smallest and largest value instead of from zero, so a change of a few gigabytes on a terabyte volume stays visible; the axis labels show that range.

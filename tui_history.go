@@ -53,6 +53,7 @@ type tuiBaseline struct {
 	path      string
 	started   time.Time
 	allocated int64
+	available int64
 }
 
 func loadTUIHistory(ctx context.Context, dir string, current *scanReport) tuiHistoryLoaded {
@@ -71,7 +72,7 @@ func loadTUIHistory(ctx context.Context, dir string, current *scanReport) tuiHis
 		if err != nil || !compatibleScans(report, current) || !report.Started.Before(current.Started) {
 			continue
 		}
-		baselines = append(baselines, tuiBaseline{entry.path, report.Started, report.Total.Allocated})
+		baselines = append(baselines, tuiBaseline{entry.path, report.Started, report.Total.Allocated, report.Space.Available})
 		if newest == nil || report.Started.After(newest.Started) {
 			newest, newestPath = report, entry.path
 		}

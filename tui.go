@@ -27,9 +27,10 @@ const (
 	findTab
 	coverageTab
 	markedTab
+	chartsTab
 )
 
-var tuiTabs = [...]string{"Overview", "Browse", "Files", "Cleanup", "Growth", "APFS", "Find", "Coverage", "Pending Deletion"}
+var tuiTabs = [...]string{"Overview", "Browse", "Files", "Cleanup", "Growth", "APFS", "Find", "Coverage", "Pending Deletion", "Charts"}
 var tuiSorts = []string{"Private", "Allocated", "Logical"}
 
 type tuiRow struct {
@@ -70,7 +71,7 @@ type tuiModel struct {
 	pickingBaseline                           bool
 	baselineCursor, baselineOffset            int
 	help                                      bool
-	helpOffset, apfsOffset                    int
+	helpOffset, textOffset                    int
 }
 
 type tuiLoaded struct {
@@ -229,7 +230,7 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.delta, m.growthLoaded, m.baselines, m.baselinePath = nil, false, nil, ""
 			m.removed, m.freeAfterRemoval = nil, nil
-			m.cursor, m.offset, m.apfsOffset = 0, 0, 0
+			m.cursor, m.offset, m.textOffset = 0, 0, 0
 			m.rebuild()
 			ctx, report := m.ctx, msg.report
 			return m, tea.Batch(m.loadTab(), func() tea.Msg {
@@ -347,8 +348,8 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	m.status = ""
-	if m.tab == apfsTab {
-		if moveCursor(key, &m.apfsOffset, len(m.apfsLines())-m.bodyHeight()+1, m.bodyHeight()) {
+	if m.tab == apfsTab || m.tab == chartsTab {
+		if moveCursor(key, &m.textOffset, len(m.textLines())-m.bodyHeight()+1, m.bodyHeight()) {
 			m.clampScroll()
 			return nil
 		}
@@ -369,6 +370,8 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.openTab(coverageTab)
 	case "9":
 		return m.openTab(markedTab)
+	case "0", "c":
+		return m.openTab(chartsTab)
 	case "f", "7":
 		if m.report != nil {
 			m.openTab(findTab)
@@ -397,7 +400,7 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.findCategory = ""
 		m.setFilter("")
 	case "o":
-		if m.tab == cleanupTab {
+		if m.tab == cleanupTab || m.tab == chartsTab {
 			m.days = 7 - m.days
 			m.rebuild()
 		}
@@ -440,7 +443,7 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *tuiModel) openTab(tab tuiTab) tea.Cmd {
-	m.tab, m.cursor, m.offset, m.filter, m.findCategory = tab, 0, 0, "", ""
+	m.tab, m.cursor, m.offset, m.filter, m.findCategory, m.textOffset = tab, 0, 0, "", "", 0
 	m.rebuild()
 	m.clampScroll()
 	return m.loadTab()
@@ -459,7 +462,7 @@ func (m *tuiModel) loadTab() tea.Cmd {
 		ctx, root := m.ctx, m.root
 		return func() tea.Msg { report, err := doctor(ctx, root); return tuiDoctor{report, err} }
 	}
-	if tab == growthTab && !m.growthLoaded && m.report != nil {
+	if (tab == growthTab || tab == chartsTab) && !m.growthLoaded && m.report != nil {
 		m.loading = "Reading scan history"
 		ctx, history, report := m.ctx, m.history, m.report
 		return func() tea.Msg { return loadTUIHistory(ctx, history, report) }
