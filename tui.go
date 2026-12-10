@@ -41,6 +41,9 @@ type tuiRow struct {
 	name, note string
 	dir        bool
 	change     int64
+	// Find nests results: depth below the top-level row, and how many
+	// results sit directly inside this one.
+	depth, kids int
 }
 
 type statusKind uint8
@@ -91,6 +94,10 @@ type tuiModel struct {
 	help                                      bool
 	helpOffset, textOffset                    int
 	palette                                   *tuiPalette
+	// findRows holds every Find result in tree order, collapsed or not.
+	// findOpen holds the expanded results.
+	findRows []tuiRow
+	findOpen map[string]bool
 	// browseMap shows Browse as a treemap instead of a list.
 	browseMap bool
 	// browseTotal is the allocation of the folder open in Browse, the
@@ -566,12 +573,29 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		if m.tab == browseTab && m.path != m.root {
 			return m.openFolder(filepath.Dir(m.path), m.path)
 		}
+		if row, ok := m.selected(); ok && m.tab == findTab && row.depth > 0 {
+			for i := m.cursor - 1; i >= 0; i-- {
+				if m.rows[i].depth < row.depth {
+					m.cursor = i
+					break
+				}
+			}
+		}
 	case "enter", "p":
 		if row, ok := m.selected(); ok {
 			if m.tab == overviewTab && key != "p" {
 				m.openTab(findTab)
 				m.findCategory = row.name
 				m.rebuild()
+				return nil
+			}
+			if m.tab == findTab && row.kids > 0 && key != "p" {
+				if m.findOpen == nil {
+					m.findOpen = make(map[string]bool)
+				}
+				m.findOpen[row.item.Path] = !m.findOpen[row.item.Path]
+				m.rebuild()
+				m.reveal(row.item.Path)
 				return nil
 			}
 			if row.dir && (m.tab == browseTab || m.tab == findTab) && key != "p" {
@@ -598,6 +622,10 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 	case " ", "space":
 		return m.markSelected(markOne)
 	case "a":
+		if m.tab == findTab {
+			// Collapsed results count too.
+			return m.markRows(m.findRows, markAll)
+		}
 		if m.canMark() {
 			return m.markRows(m.rows, markAll)
 		}
@@ -608,7 +636,7 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 
 func (m *tuiModel) openTab(tab tuiTab) tea.Cmd {
 	m.tab, m.cursor, m.offset, m.filter, m.findCategory, m.textOffset = tab, 0, 0, "", "", 0
-	m.filtering = false
+	m.filtering, m.findOpen = false, nil
 	m.rebuild()
 	m.clampScroll()
 	return m.loadTab()
@@ -857,7 +885,60 @@ func (m *tuiModel) rebuild() {
 			return 1
 		})
 	}
+	if m.tab == findTab {
+		m.nestFind()
+	} else {
+		m.findRows = nil
+	}
 	m.clamp()
+}
+
+// nestFind puts each Find result under the closest result folder above it,
+// keeps the size order among siblings and shows only expanded branches.
+func (m *tuiModel) nestFind() {
+	folders := make(map[string]int)
+	for i, row := range m.rows {
+		if row.dir {
+			folders[row.item.Path] = i
+		}
+	}
+	children := make(map[int][]int)
+	for i, row := range m.rows {
+		parent := -1
+		for p := filepath.Dir(row.item.Path); ; p = filepath.Dir(p) {
+			if j, ok := folders[p]; ok && j != i {
+				parent = j
+				break
+			}
+			if p == filepath.Dir(p) {
+				break
+			}
+		}
+		children[parent] = append(children[parent], i)
+	}
+	all := make([]tuiRow, 0, len(m.rows))
+	visible := make([]tuiRow, 0, len(m.rows))
+	var walk func(parent, depth int, shown bool)
+	walk = func(parent, depth int, shown bool) {
+		for _, i := range children[parent] {
+			row := m.rows[i]
+			row.depth, row.kids = depth, len(children[i])
+			if parent >= 0 {
+				name := strings.TrimPrefix(row.item.Path, m.rows[parent].item.Path)
+				row.name = strings.TrimPrefix(name, string(filepath.Separator))
+				if row.dir {
+					row.name += "/"
+				}
+			}
+			all = append(all, row)
+			if shown {
+				visible = append(visible, row)
+			}
+			walk(i, depth+1, shown && m.findOpen[row.item.Path])
+		}
+	}
+	walk(-1, 0, true)
+	m.findRows, m.rows = all, visible
 }
 
 func matchesTerms(text string, terms []string) bool {

@@ -19,12 +19,12 @@ The first launch scans your Mac's writable Data volume and shows its progress. L
 
 ## Browse your disk
 
-Overview shows how full the volume is, how much the cleanup candidates hold, what changed since the last scan, and allocation by category. Press Enter on a category to list its saved paths.
+Overview shows how full the volume is, how much the cleanup candidates hold, what changed since the last scan, and allocation by category. Press Enter on a category to list its saved paths in Find.
 
 | Key | Action |
 | --- | --- |
 | `2` | Browse folders with each one's share of its parent. Enter opens a folder and Backspace goes back. Press `t` to switch Browse to a treemap of the open folder, and back to the list. |
-| `f` | Find saved paths by words from the path or category. |
+| `f` | Find saved paths by words from the path or category. Results nest under the closest matching folder and start collapsed: Enter expands or collapses a row marked `▸`, and opens any other row. Backspace selects the parent row. |
 | `3` | See the largest files in the scan. |
 | `6` | Compare with an earlier scan. Press `b` to choose a baseline. |
 | `7` | See charts: volume use, a treemap you can open folders in with Enter or a click, categories, largest files, cleanup by action, category change, and free space across saved scans. |

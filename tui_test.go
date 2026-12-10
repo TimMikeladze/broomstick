@@ -500,3 +500,81 @@ func finishTUICommand(m *tuiModel, cmd tea.Cmd) {
 		m.Update(cmd())
 	}
 }
+
+func TestTUIFindTree(t *testing.T) {
+	m := newTUI(context.Background(), "/example", "", t.TempDir())
+	big := item{Path: "/example/tmp/a/big.bin", Category: "Caches", Size: bytesUsed{Allocated: 100, Private: 100}}
+	m.Update(tuiLoaded{report: &scanReport{Root: "/example",
+		Categories: map[string]bytesUsed{"Caches": {Allocated: 1200}},
+		Dirs: []item{
+			{Path: "/example/tmp", Category: "Caches", Size: bytesUsed{Allocated: 1000, Private: 1000}},
+			{Path: "/example/tmp/a", Category: "Caches", Size: bytesUsed{Allocated: 600, Private: 600}},
+			{Path: "/example/tmp/a/b", Category: "Caches", Size: bytesUsed{Allocated: 500, Private: 500}},
+			{Path: "/example/tmp/c", Category: "Caches", Size: bytesUsed{Allocated: 300, Private: 300}},
+			{Path: "/example/var", Category: "Caches", Size: bytesUsed{Allocated: 200, Private: 200}},
+		},
+		Files: []item{big}, LogicalFiles: []item{big},
+	}})
+	m.Update(tea.WindowSizeMsg{Width: 90, Height: 25})
+	names := func() []string {
+		var out []string
+		for _, row := range m.rows {
+			out = append(out, strings.Repeat(" ", row.depth)+row.name)
+		}
+		return out
+	}
+	want := func(step string, expected ...string) {
+		t.Helper()
+		if got := names(); strings.Join(got, "|") != strings.Join(expected, "|") {
+			t.Fatalf("%s: rows %q, want %q", step, got, expected)
+		}
+	}
+	// Overview Enter opens the category in Find, collapsed to top-level results.
+	press(m, tea.KeyEnter, "")
+	want("collapsed", "/example/tmp/", "/example/var/")
+	if got := m.render(); !strings.Contains(got, "▸ /example/tmp/") || !strings.Contains(got, "6 items") {
+		t.Fatalf("collapsed render missing marker or full count:\n%s", got)
+	}
+	press(m, tea.KeyEnter, "")
+	want("expanded tmp", "/example/tmp/", " a/", " c/", "/example/var/")
+	press(m, 'j', "j")
+	press(m, tea.KeyEnter, "")
+	want("expanded a", "/example/tmp/", " a/", "  b/", "  big.bin", " c/", "/example/var/")
+	if row, _ := m.selected(); row.item.Path != "/example/tmp/a" {
+		t.Fatalf("toggle moved the cursor to %s", row.item.Path)
+	}
+	// Backspace selects the parent row.
+	press(m, 'j', "j")
+	press(m, tea.KeyBackspace, "")
+	if row, _ := m.selected(); row.item.Path != "/example/tmp/a" {
+		t.Fatalf("backspace selected %s", row.item.Path)
+	}
+	// Narrow terminals keep every line inside the width.
+	m.Update(tea.WindowSizeMsg{Width: 42, Height: 14})
+	for _, line := range strings.Split(m.render(), "\n") {
+		if w := ansi.StringWidth(line); w > 42 {
+			t.Fatalf("line is %d cells wide: %q", w, ansi.Strip(line))
+		}
+	}
+	m.Update(tea.WindowSizeMsg{Width: 90, Height: 25})
+	press(m, 'g', "g")
+	press(m, tea.KeyEnter, "")
+	want("collapsed tmp", "/example/tmp/", "/example/var/")
+	// A result whose folders do not match is a top-level row with its full path.
+	press(m, '/', "/")
+	m.Update(tea.PasteMsg{Content: "/a/b"})
+	want("filtered", "/example/tmp/a/b/", "/example/tmp/a/big.bin")
+	// Opening Find again starts collapsed.
+	press(m, tea.KeyEscape, "")
+	press(m, tea.KeyEscape, "")
+	press(m, '1', "1")
+	press(m, tea.KeyEnter, "")
+	want("reopened", "/example/tmp/", "/example/var/")
+	// A result without nested results still opens in Browse.
+	m.direct["/example/var"] = nil
+	press(m, 'j', "j")
+	press(m, tea.KeyEnter, "")
+	if m.tab != browseTab || m.path != "/example/var" {
+		t.Fatalf("enter on a leaf opened %s %s", tuiTabs[m.tab], m.path)
+	}
+}

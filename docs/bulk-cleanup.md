@@ -1,6 +1,6 @@
 # Bulk cleanup in the terminal
 
-Mark items in Browse, Files, Cleanup, and Find. Space toggles the current row. Press `d` to mark the selected row and open the Queue. `a` adds eligible rows from the entire filtered table, including rows below the current page. Marks belong to the terminal session and survive navigation, filter changes, and rescans. A marked folder replaces any marks inside it. The status line reports the queue's size and any skipped rows.
+Mark items in Browse, Files, Cleanup, and Find. Space toggles the current row. Press `d` to mark the selected row and open the Queue. `a` adds eligible rows from the entire filtered table, including rows below the current page and results inside collapsed rows in Find. Marks belong to the terminal session and survive navigation, filter changes, and rescans. A marked folder replaces any marks inside it. The status line reports the queue's size and any skipped rows.
 
 For VM storage such as OrbStack's disk image, mark the item individually with Space or `d`. Bulk marking with `a` skips VM storage. The deletion preview warns that VM or container data can be lost.
 

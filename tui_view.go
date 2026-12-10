@@ -287,9 +287,13 @@ func (m *tuiModel) subtitleStats() string {
 	switch m.tab {
 	case browseTab:
 		return humanBytes(m.browseTotal) + " · " + plural(int64(len(m.rows)), "item")
-	case filesTab, findTab:
+	case filesTab:
 		if len(m.rows) > 0 {
 			return plural(int64(len(m.rows)), "item") + " · sorted by " + strings.ToLower(tuiSorts[m.sort])
+		}
+	case findTab:
+		if len(m.findRows) > 0 {
+			return plural(int64(len(m.findRows)), "item") + " · sorted by " + strings.ToLower(tuiSorts[m.sort])
 		}
 	case cleanupTab:
 		var private int64
@@ -444,7 +448,7 @@ func (m *tuiModel) keyBar() string {
 	case diskTab:
 		pairs = []string{"F", "full disk access", "/", "filter", "r", "scan again"}
 	case findTab:
-		pairs = []string{"enter", "open", "p", "show in folder", "space", "mark", "/", "edit"}
+		pairs = []string{"enter", "expand or open", "⌫", "parent", "p", "show in folder", "space", "mark", "/", "edit"}
 	}
 	if m.report != nil && m.tab != overviewTab && m.tab != chartsTab {
 		pairs = append(pairs, "y", "copy", "O", "finder")
@@ -645,6 +649,9 @@ type tuiCell struct {
 	width int
 	left  bool
 	style lipgloss.Style
+	// prefix leads the name cell and survives the left truncation of a long
+	// path. Find puts the tree indent and marker here.
+	prefix string
 }
 
 func sizeCell(text string) tuiCell { return tuiCell{text: text, width: 10, style: plainStyle} }
@@ -790,7 +797,20 @@ func (m *tuiModel) tableRow(row tuiRow, i, width int) string {
 	} else if row.dir {
 		nameStyle = titleStyle
 	}
-	return m.rowLine(width, !header && i == m.cursor, mark, tuiCell{text: name, left: true, style: nameStyle}, path, cells)
+	nameCell := tuiCell{text: name, left: true, style: nameStyle}
+	if m.tab == findTab {
+		switch {
+		case header:
+			nameCell.prefix = "  "
+		case row.kids > 0 && m.findOpen[row.item.Path]:
+			nameCell.prefix = strings.Repeat("  ", row.depth) + "▾ "
+		case row.kids > 0:
+			nameCell.prefix = strings.Repeat("  ", row.depth) + "▸ "
+		default:
+			nameCell.prefix = strings.Repeat("  ", row.depth+1)
+		}
+	}
+	return m.rowLine(width, !header && i == m.cursor, mark, nameCell, path, cells)
 }
 
 // rowLine joins a cursor, an optional mark, the name and the value cells
@@ -814,10 +834,16 @@ func (m *tuiModel) rowLine(width int, selected bool, mark, name tuiCell, path bo
 	}
 	name.width = max(1, width-used)
 	name.text = display(name.text)
+	prefix := name.prefix
+	// Deep rows give up indent before the name drops under half the column.
+	if extra := ansi.StringWidth(prefix) - name.width/2; extra > 0 {
+		prefix = ansi.TruncateLeft(prefix, extra, "")
+	}
+	room := max(1, name.width-ansi.StringWidth(prefix))
 	if path {
-		name.text = tailFit(name.text, name.width)
+		name.text = prefix + tailFit(name.text, room)
 	} else {
-		name.text = ansi.Truncate(name.text, name.width, "…")
+		name.text = prefix + ansi.Truncate(name.text, room, "…")
 	}
 	parts = append(append(parts, name), cells...)
 	var b strings.Builder
@@ -1071,7 +1097,8 @@ var tuiHelp = []string{
 	"PgUp PgDn         Page (also Ctrl+U, Ctrl+D)",
 	"Home End  g G     First or last row",
 	"Enter             Open a folder, category, result or treemap box",
-	"Backspace         Parent folder",
+	"                  In Find, expand or collapse a result marked ▸",
+	"Backspace         Parent folder; in Find, the parent result",
 	"t                 Browse as a list or a treemap",
 	"p                 Show a file in its folder",
 	"# Mark and delete",

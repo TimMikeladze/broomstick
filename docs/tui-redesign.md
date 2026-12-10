@@ -9,7 +9,7 @@ Eight tabs, in the order of a cleanup session. The bar fits 80 columns with full
 | Key | View | Contents |
 | --- | --- | --- |
 | `1` | Overview | Capacity, scanned total, reclaimable total, change since the last scan, access hint, categories |
-| `2` | Browse | Folders with a share-of-parent bar, or a treemap with `t`. `f` searches every saved path from here (Find) |
+| `2` | Browse | Folders with a share-of-parent bar, or a treemap with `t`. `f` searches every saved path from here (Find), shown as a collapsed tree |
 | `3` | Files | Largest files with age |
 | `4` | Cleanup | Candidates with action and age columns, reclaimable total in the title |
 | `5` | Queue | Paths marked for deletion with count and size in the title, tab label and confirmation |
