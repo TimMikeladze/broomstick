@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -99,5 +100,100 @@ func TestTUIChartsTab(t *testing.T) {
 		if w := ansi.StringWidth(line); w >= m.width {
 			t.Fatalf("narrow line is %d cells wide: %q", w, ansi.Strip(line))
 		}
+	}
+}
+
+func chartsFixture(t *testing.T) *tuiModel {
+	t.Helper()
+	report := scanReport{Version: schemaVersion, Root: "/example", Home: "/example", Depth: 3, Started: time.Now(),
+		Space: space{Total: 10_000, Available: 4_000}, Total: bytesUsed{Allocated: 1_000},
+		Categories: map[string]bytesUsed{"Projects": {Allocated: 1_000}},
+		Dirs: []item{
+			{Path: "/example/dev", Size: bytesUsed{Allocated: 600}},
+			{Path: "/example/dev/app", Size: bytesUsed{Allocated: 580}},
+			{Path: "/example/dev/app/src", Size: bytesUsed{Allocated: 300}},
+			{Path: "/example/dev/app/vendor", Size: bytesUsed{Allocated: 200}},
+			{Path: "/example/old", Size: bytesUsed{Allocated: 300}},
+		},
+		Files:      []item{{Path: "/example/old/disk.img", Size: bytesUsed{Allocated: 250}}},
+		Candidates: []item{{Path: "/example/old", Action: "build", Size: bytesUsed{Allocated: 300, Private: 300}}},
+	}
+	m := newTUI(context.Background(), report.Root, "", t.TempDir())
+	m.Update(tuiLoaded{report: &report})
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
+	m.openTab(chartsTab)
+	return m
+}
+
+func TestTUIChartsSurviveTinyTerminal(t *testing.T) {
+	m := chartsFixture(t)
+	m.Update(tea.WindowSizeMsg{Width: 20, Height: 8})
+	press(m, 'j', "j")
+	m.render()
+	m.Update(tea.WindowSizeMsg{Width: 1, Height: 1})
+	press(m, tea.KeyEnd, "")
+}
+
+func TestTUIChartsDropDeletedPaths(t *testing.T) {
+	m := chartsFixture(t)
+	before := ansi.Strip(strings.Join(m.chartLines(), "\n"))
+	if !strings.Contains(before, "~/old/disk.img") || !strings.Contains(before, "old/") {
+		t.Fatalf("fixture charts missing old/:\n%s", before)
+	}
+	m.removed = map[string]struct{}{"/example/old": {}}
+	after := ansi.Strip(strings.Join(m.chartLines(), "\n"))
+	for _, gone := range []string{"~/old/disk.img", "old/", "build"} {
+		if strings.Contains(after, gone) {
+			t.Errorf("charts still show deleted %q:\n%s", gone, after)
+		}
+	}
+	// The deleted folder's bytes leave the folder total instead of turning
+	// into "Files and small folders".
+	if !strings.Contains(after, "600 B   86%") {
+		t.Errorf("dev/ share should exclude the deleted folder:\n%s", after)
+	}
+}
+
+func TestTreemapNestsAndCollapsesFolders(t *testing.T) {
+	m := chartsFixture(t)
+	nodes := m.treemapNodes("/example", 1_000, len(chartPalette), true)
+	if len(nodes) != 3 || nodes[0].name != "dev/app/" || nodes[1].name != "old/" || nodes[2].tone != toneFiles {
+		t.Fatalf("nodes %+v", nodes)
+	}
+	// dev/ is 97% app/, so the box shows app/'s folders plus the rest of dev/.
+	var names []string
+	var sum int64
+	for _, c := range nodes[0].children {
+		names = append(names, c.name)
+		sum += c.value
+	}
+	if strings.Join(names, ",") != "src/,vendor/,Rest" || sum != 600 {
+		t.Fatalf("dev/app/ children %v sum %d", names, sum)
+	}
+	lines := m.treemap(nodes)
+	text := ansi.Strip(strings.Join(lines, "\n"))
+	for _, want := range []string{"dev/app/ 600 B", "src/", "old/", "┴"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("treemap missing %q:\n%s", want, text)
+		}
+	}
+	for _, line := range lines {
+		if w := ansi.StringWidth(line); w != m.width-1 {
+			t.Fatalf("treemap row is %d cells, want %d", w, m.width-1)
+		}
+	}
+}
+
+func TestSquarifyCoversTheRectangle(t *testing.T) {
+	values := []int64{600, 300, 60, 30, 10}
+	var area float64
+	for _, r := range squarify(values, frect{0, 0, 40, 20}) {
+		area += r.w * r.h
+		if r.x < -1e-9 || r.y < -1e-9 || r.x+r.w > 40+1e-9 || r.y+r.h > 20+1e-9 {
+			t.Fatalf("rectangle %+v leaves the bounds", r)
+		}
+	}
+	if math.Abs(area-800) > 1e-6 {
+		t.Fatalf("area %v, want 800", area)
 	}
 }

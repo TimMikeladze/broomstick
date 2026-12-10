@@ -48,6 +48,9 @@ func chartLabel(b chartBar, width int) string {
 // hbar draws share of width in eighth-cell steps. A nonzero share always
 // shows at least one eighth so small rows stay visible.
 func hbar(share float64, width int) string {
+	if width <= 0 {
+		return ""
+	}
 	eighths := int(max(0, min(1, share))*float64(width)*8 + .5)
 	if share > 0 && eighths == 0 {
 		eighths = 1
@@ -82,7 +85,7 @@ func (m *tuiModel) barChart(bars []chartBar, style lipgloss.Style) []string {
 		}
 		bar := hbar(share, barWidth)
 		line := "  " + chartLabel(b, labelWidth) + " " +
-			style.Render(bar) + strings.Repeat(" ", barWidth-ansi.StringWidth(bar)) +
+			style.Render(bar) + strings.Repeat(" ", max(0, barWidth-ansi.StringWidth(bar))) +
 			fmt.Sprintf("%10s %5s", humanBytes(b.value), b.note)
 		lines = append(lines, m.fitStyled(line))
 	}
@@ -110,9 +113,9 @@ func (m *tuiModel) divergingChart(bars []chartBar) []string {
 			// Eighth blocks fill from the left, so a shrinking bar is drawn
 			// from whole cells only to keep it flush with the axis.
 			cells := strings.Repeat("█", max(1, ansi.StringWidth(bar)))
-			left = strings.Repeat(" ", half-ansi.StringWidth(cells)) + barStyle.Render(cells)
+			left = strings.Repeat(" ", max(0, half-ansi.StringWidth(cells))) + barStyle.Render(cells)
 		} else if b.value > 0 {
-			right = growStyle.Render(bar) + strings.Repeat(" ", half-ansi.StringWidth(bar))
+			right = growStyle.Render(bar) + strings.Repeat(" ", max(0, half-ansi.StringWidth(bar)))
 		}
 		line := "  " + chartLabel(b, labelWidth) + " " +
 			left + mutedStyle.Render("│") + right + strings.Repeat(" ", max(1, barWidth-2*half-1)) +
@@ -186,17 +189,19 @@ func (m *tuiModel) chartLines() []string {
 		width += 12
 		bar := hbar(used, width)
 		lines = append(lines, m.chartTitle("Volume"),
-			m.fitStyled("  "+barStyle.Render(bar)+mutedStyle.Render(strings.Repeat("░", width-ansi.StringWidth(bar)))+
+			m.fitStyled("  "+barStyle.Render(bar)+mutedStyle.Render(strings.Repeat("░", max(0, width-ansi.StringWidth(bar))))+
 				fmt.Sprintf(" %.0f%% used", used*100)),
 			m.fit(fmt.Sprintf("  %s free of %s", humanBytes(m.available()), humanBytes(r.Space.Total))), "")
 	}
-	lines = append(lines, m.categoryChart()...)
 	lines = append(lines, m.folderChart()...)
-	if len(r.Files) > 0 {
-		var bars []chartBar
-		for _, f := range r.Files[:min(10, len(r.Files))] {
-			bars = append(bars, chartBar{label: shortPath(f.Path, r.Home), value: f.Size.Allocated, path: true})
+	lines = append(lines, m.categoryChart()...)
+	var files []chartBar
+	for _, f := range r.Files {
+		if len(files) < 10 && !m.chartRemoved(f.Path) {
+			files = append(files, chartBar{label: shortPath(f.Path, r.Home), value: f.Size.Allocated, path: true})
 		}
+	}
+	if bars := files; len(bars) > 0 {
 		lines = append(lines, m.chartTitle("Largest files · allocated"))
 		lines = append(append(lines, m.barChart(bars, barStyle)...), "")
 	}
@@ -240,9 +245,9 @@ func (m *tuiModel) categoryChart() []string {
 	return append(append(lines, m.barChart(bars, barStyle)...), "")
 }
 
-// folderChart splits the Browse folder into its largest subfolders. Folder
-// totals include their children, so the remainder is files and folders below
-// the saved scan's size floor.
+// folderChart draws the Browse folder as a treemap with a size list below
+// it. Folder totals include their children, so the remainder is files and
+// folders below the saved scan's size floor.
 func (m *tuiModel) folderChart() []string {
 	r := m.report
 	total := r.Total.Allocated
@@ -254,50 +259,25 @@ func (m *tuiModel) folderChart() []string {
 		}
 		total = siblings[i].Size.Allocated
 	}
-	children := slices.Clone(m.index[m.path])
-	if len(children) == 0 || total <= 0 {
+	nodes := m.treemapNodes(m.path, total, len(chartPalette), true)
+	if len(nodes) == 0 || total <= 0 {
 		return nil
 	}
-	sortItems(children)
-	type segment struct {
-		name  string
-		value int64
-		style lipgloss.Style
-		fill  string
-	}
-	var segments []segment
-	var listed int64
-	var other int64
-	for i, c := range children {
-		listed += c.Size.Allocated
-		if i < len(chartPalette) {
-			segments = append(segments, segment{filepath.Base(c.Path) + "/", c.Size.Allocated, chartPalette[i], "█"})
-		} else {
-			other += c.Size.Allocated
-		}
-	}
-	if other > 0 {
-		segments = append(segments, segment{fmt.Sprintf("Other %d folders", len(children)-len(chartPalette)), other, mutedStyle, "█"})
-	}
-	if rest := total - listed; rest > 0 {
-		segments = append(segments, segment{"Files and small folders", rest, mutedStyle, "░"})
+	// Deleted folders leave the total, so shares add up to what is shown.
+	total = 0
+	for _, n := range nodes {
+		total += n.value
 	}
 	labelWidth, barWidth := m.chartWidths()
-	width := labelWidth + barWidth + 1
-	strip, used := "  ", 0
-	for i, s := range segments {
-		cells := int(float64(s.value)/float64(total)*float64(width) + .5)
-		if i == len(segments)-1 {
-			cells = width - used
+	lines := []string{m.chartTitle("Folders in " + shortPath(m.path, r.Home) + " · follows Browse")}
+	lines = append(lines, m.treemap(nodes)...)
+	for _, n := range nodes {
+		key := n.style().Render("█")
+		if n.tone == toneFiles {
+			key = mutedStyle.Render("░")
 		}
-		cells = max(0, min(cells, width-used))
-		used += cells
-		strip += s.style.Render(strings.Repeat(s.fill, cells))
-	}
-	lines := []string{m.chartTitle("Folders in " + shortPath(m.path, r.Home) + " · follows Browse"), m.fitStyled(strip)}
-	for _, s := range segments {
-		line := "  " + s.style.Render(s.fill) + " " + padRight(tailFit(display(s.name), labelWidth+barWidth-2), labelWidth+barWidth-2) +
-			fmt.Sprintf("%10s %5s", humanBytes(s.value), sharePercent(s.value, total))
+		line := "  " + key + " " + padRight(tailFit(display(n.name), labelWidth+barWidth-2), labelWidth+barWidth-2) +
+			fmt.Sprintf("%10s %5s", humanBytes(n.value), sharePercent(n.value, total))
 		lines = append(lines, m.fitStyled(line))
 	}
 	return append(lines, "")
@@ -307,6 +287,9 @@ func (m *tuiModel) cleanupChart() []string {
 	byAction := map[string]*chartBar{}
 	counts := map[string]int{}
 	for _, it := range planItems(m.report, m.days, len(m.report.Candidates), time.Now(), "", "private") {
+		if m.chartRemoved(it.Path) {
+			continue
+		}
 		b := byAction[it.Action]
 		if b == nil {
 			b = &chartBar{label: it.Action}
@@ -374,6 +357,12 @@ func (m *tuiModel) historyChart() []string {
 	lines = append(lines, "", m.chartTitle(fmt.Sprintf("Scanned allocation · %d scans · %s now",
 		len(scans), humanBytes(newest.allocated))))
 	return append(lines, m.timeline(scanned, times, 6)...)
+}
+
+// chartRemoved reports a path deleted since the scan. Deletion skips the
+// rescan, so charts drop these paths the way the tables do.
+func (m *tuiModel) chartRemoved(path string) bool {
+	return coveringPath(m.removed, localRemovalPath(path)) != ""
 }
 
 func sharePercent(part, total int64) string {
