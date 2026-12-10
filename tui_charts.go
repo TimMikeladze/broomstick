@@ -579,7 +579,11 @@ func (m *tuiModel) chartDetail() (string, string) {
 			}
 		}
 		first := name + " · " + humanBytes(b.value) + " · " + sharePercent(b.value, m.chartTotal)
-		return m.fit(first), m.fit("Click open · right click up")
+		hint := "Click open · right click up"
+		if !b.own || m.isBrowseFile(b.path) {
+			hint = "Click select · right click up"
+		}
+		return m.fit(first), m.fit(hint)
 	}
 	if m.chartSel >= len(m.chartNodes) {
 		return "", ""

@@ -302,6 +302,8 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loading = ""
 		return m, m.refreshScan()
 	case tea.KeyPressMsg:
+		// Keys move the selection, so the detail line goes back to it.
+		m.hovering = false
 		return m, m.key(msg)
 	case tea.MouseClickMsg:
 		return m, m.chartClick(tea.Mouse(msg))

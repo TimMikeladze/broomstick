@@ -319,6 +319,13 @@ func TestTUIChartsTreemapIsExplorable(t *testing.T) {
 	if first, _ := m.chartDetail(); m.hovering || strings.Contains(first, "vendor/") {
 		t.Fatalf("detail kept the hover after leaving the map: %q", first)
 	}
+	// A key moves the selection, so the detail line follows it even with
+	// the pointer resting on another box.
+	m.Update(tea.MouseMotionMsg{X: hx + 1, Y: top + hy})
+	press(m, 'k', "k")
+	if first, _ := m.chartDetail(); strings.Contains(first, "vendor/") {
+		t.Fatalf("detail kept the hover after a key: %q", first)
+	}
 
 	press(m, '1', "1")
 	if v := m.View(); v.MouseMode != tea.MouseModeNone {

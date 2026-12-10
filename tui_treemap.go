@@ -664,8 +664,7 @@ func (m *tuiModel) treemap(nodes []treemapNode, selected, height int, total int6
 	for y, row := range g.cells {
 		var b strings.Builder
 		b.WriteString(" ")
-		styles := make([]lipgloss.Style, len(row))
-		keys := make([]string, len(row))
+		styles := make([]cellStyle, len(row))
 		texts := make([]string, len(row))
 		for x, c := range row {
 			bg, fg, text := g.shown(x, y), c.fg, c.text
@@ -686,37 +685,45 @@ func (m *tuiModel) treemap(nodes []treemapNode, selected, height int, total int6
 					}
 				}
 			}
-			style := lipgloss.NewStyle()
-			if plain {
-				style = style.Bold(c.bold).Reverse(c.reverse)
-				if c.gutter {
-					style = mutedStyle
-				}
-			} else {
-				if bg != "" {
-					style = style.Background(lipgloss.Color(bg))
-				}
-				if fg != "" {
-					style = style.Foreground(lipgloss.Color(fg))
-				}
-				style = style.Bold(c.bold)
-			}
-			styles[x], texts[x] = style, text
-			keys[x] = bg + "|" + fg + "|" + strconv.FormatBool(c.bold) + strconv.FormatBool(c.reverse) + strconv.FormatBool(plain && c.gutter)
+			styles[x], texts[x] = cellStyle{bg: bg, fg: fg, bold: c.bold, reverse: c.reverse, rule: plain && c.gutter}, text
 		}
 		for x := 0; x < len(row); {
 			end := x
 			var run strings.Builder
-			for end < len(row) && keys[end] == keys[x] {
+			for end < len(row) && styles[end] == styles[x] {
 				run.WriteString(texts[end])
 				end++
 			}
-			b.WriteString(styles[x].Render(run.String()))
+			b.WriteString(styles[x].style(plain).Render(run.String()))
 			x = end
 		}
 		lines = append(lines, b.String())
 	}
 	return g, lines
+}
+
+// cellStyle is what a cell is drawn with. Runs of equal cellStyle render
+// as one styled string.
+type cellStyle struct {
+	bg, fg              string
+	bold, reverse, rule bool
+}
+
+func (c cellStyle) style(plain bool) lipgloss.Style {
+	if plain {
+		if c.rule {
+			return mutedStyle
+		}
+		return lipgloss.NewStyle().Bold(c.bold).Reverse(c.reverse)
+	}
+	style := lipgloss.NewStyle().Bold(c.bold)
+	if c.bg != "" {
+		style = style.Background(lipgloss.Color(c.bg))
+	}
+	if c.fg != "" {
+		style = style.Foreground(lipgloss.Color(c.fg))
+	}
+	return style
 }
 
 // shown is the background a cell is drawn with, after hover.
@@ -743,9 +750,8 @@ func mixColor(a, b string, t float64) string {
 }
 
 func hexRGB(c string) [3]float64 {
-	var r, g, b int
-	fmt.Sscanf(strings.TrimPrefix(c, "#"), "%02x%02x%02x", &r, &g, &b)
-	return [3]float64{float64(r), float64(g), float64(b)}
+	v, _ := strconv.ParseUint(strings.TrimPrefix(c, "#"), 16, 32)
+	return [3]float64{float64(v >> 16 & 0xff), float64(v >> 8 & 0xff), float64(v & 0xff)}
 }
 
 // luminance is WCAG relative luminance.
@@ -763,16 +769,24 @@ func luminance(c string) float64 {
 	return l
 }
 
+// textOns caches textOn, which the renderer calls for every cell.
+var textOns = map[string]string{}
+
 // textOn picks white or near-black text, whichever contrasts more with bg.
 func textOn(bg string) string {
 	if bg == "" {
 		return ""
 	}
+	if fg, ok := textOns[bg]; ok {
+		return fg
+	}
+	fg := treemapDark
 	l := luminance(bg)
 	if (1.05)/(l+.05) >= (l+.05)/(luminance(treemapDark)+.05) {
-		return "#ffffff"
+		fg = "#ffffff"
 	}
-	return treemapDark
+	textOns[bg] = fg
+	return fg
 }
 
 // at returns the cell at a column and row of the drawn treemap.
