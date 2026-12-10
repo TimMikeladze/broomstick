@@ -12,65 +12,108 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-var (
-	titleStyle  = lipgloss.NewStyle().Bold(true)
-	activeStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("235")).Background(lipgloss.Color("87"))
-)
-
 func (m *tuiModel) View() tea.View {
 	view := tea.NewView(m.render())
 	view.AltScreen = true
 	// Mouse reporting only on Charts, so other views keep text selection.
-	if m.tab == chartsTab && !m.help && !m.pickingBaseline && m.pendingRemoval == nil {
+	if m.tab == chartsTab && !m.help && !m.pickingBaseline && m.pendingRemoval == nil && m.palette == nil {
 		view.MouseMode = tea.MouseModeCellMotion
 	}
 	view.WindowTitle = "Disk Audit"
 	return view
 }
 
+// tuiLayout is the one source for where the body starts and how tall it is.
+// Paging, scrolling and treemap clicks all read it.
+type tuiLayout struct {
+	header, footer []string
+	body           int
+	inspector      int
+}
+
+func (m *tuiModel) inspectorWidth() int {
+	if m.width < 100 || m.report == nil || m.tab == chartsTab {
+		return 0
+	}
+	return min(56, max(34, (m.width-1)/3))
+}
+
+func (m *tuiModel) tableWidth() int {
+	width := m.width - 1
+	if inspector := m.inspectorWidth(); inspector > 0 {
+		width -= inspector + 3
+	}
+	return max(1, width)
+}
+
+func (m *tuiModel) layout() tuiLayout {
+	l := tuiLayout{inspector: m.inspectorWidth()}
+	l.header = []string{m.titleBar(), m.tabBar()}
+	if m.height >= 24 {
+		l.header = append(l.header, "")
+	}
+	l.header = append(l.header, m.viewTitle())
+	l.footer = m.footer(l.inspector > 0)
+	room := m.height - len(l.header) - len(l.footer) - 3
+	if summary := m.summary(room); len(summary) > 0 {
+		l.header = append(l.header, summary...)
+	}
+	l.body = max(1, m.height-len(l.header)-len(l.footer))
+	return l
+}
+
 func (m *tuiModel) render() string {
 	if m.width < 42 || m.height < 11 {
 		return m.fit("Disk Audit · enlarge the terminal")
 	}
-	if m.pendingRemoval != nil {
+	switch {
+	case m.pendingRemoval != nil:
 		return m.removalView()
-	}
-	if m.help {
-		start := m.helpOffset
-		return m.overlay("Keyboard shortcuts", tuiHelp[start:min(len(tuiHelp), start+m.overlayPage())],
-			"↑↓ scroll · Esc close")
-	}
-	if m.pickingBaseline {
+	case m.palette != nil:
+		return m.paletteView()
+	case m.help:
+		return m.helpView()
+	case m.pickingBaseline:
 		return m.baselineView()
 	}
-
-	navigation, compact := m.navigation()
-	lines := m.screenHeader(navigation)
+	l := m.layout()
+	lines := slices.Clone(l.header)
 	var body []string
-	if m.tab == apfsTab || m.tab == chartsTab {
+	switch {
+	case m.report == nil:
+		body = m.welcome(l.body)
+	case m.tab == chartsTab:
 		all := m.textLines()
 		if len(all) > 0 {
-			end := min(len(all), m.textOffset+m.bodyHeight())
-			body = all[m.textOffset:end]
+			start := min(m.textOffset, len(all))
+			body = all[start:min(len(all), start+l.body)]
 		}
-	} else {
-		body = m.table()
+	default:
+		body = m.table(l.body)
+		if l.inspector > 0 {
+			width := m.tableWidth()
+			side := m.inspector(l.inspector, l.body)
+			rule := faintStyle.Render("│")
+			joined := make([]string, l.body)
+			for i := range joined {
+				left, right := "", ""
+				if i < len(body) {
+					left = body[i]
+				}
+				if i < len(side) {
+					right = side[i]
+				}
+				joined[i] = padRight(left, width) + " " + rule + " " + right
+			}
+			body = joined
+		}
+	}
+	body = body[:min(len(body), l.body)]
+	for len(body) < l.body {
+		body = append(body, "")
 	}
 	lines = append(lines, body...)
-	for len(lines) < m.height-4 {
-		lines = append(lines, "")
-	}
-	first, second := m.detail()
-	keys := "↑↓ move · ? help · q quit"
-	if compact && m.tab != markedTab {
-		keys = "9 " + m.pendingDeletionLabel() + " · ? help · q quit"
-	}
-	keys = m.fit(keys)
-	if m.removalDone != nil {
-		keys = titleStyle.Render(m.fit(fmt.Sprintf("Deleting %d of %d… · Ctrl+C stops",
-			min(m.removalDone.Load()+1, int64(m.removalTotal)), m.removalTotal)))
-	}
-	return strings.Join(append(lines, first, second, keys, m.fit(m.contextKeys())), "\n")
+	return strings.Join(append(lines, l.footer...), "\n")
 }
 
 func (m *tuiModel) available() int64 {
@@ -80,106 +123,239 @@ func (m *tuiModel) available() int64 {
 	return m.report.Space.Available
 }
 
-func (m *tuiModel) screenHeader(navigation string) []string {
-	header := "Disk Audit"
-	if m.report != nil && !m.report.Started.IsZero() && m.width >= 58 {
-		date := "Scan " + m.report.Started.Local().Format("Jan 2, 2006 15:04")
-		header = padRight(header, m.width-1-ansi.StringWidth(date)) + date
-	}
-	lines := []string{titleStyle.Render(header), navigation}
-	if m.height >= 15 {
-		lines = append(lines, "")
-	}
-	lines = append(lines, titleStyle.Render(m.fit(m.subtitle())))
-	if m.tab == overviewTab && m.report != nil {
-		if m.report.Space.Total > 0 {
-			capacity := fmt.Sprintf("%s free of %s", humanBytes(m.available()), humanBytes(m.report.Space.Total))
-			if m.width >= 66 {
-				used := max(0, min(1, 1-float64(m.available())/float64(m.report.Space.Total)))
-				capacity += fmt.Sprintf("   %s %.0f%% used", meter(used, 16), used*100)
+// titleBar shows the app, the scan root and either scan progress or how full
+// the volume is and how old the scan is.
+func (m *tuiModel) titleBar() string {
+	left := accentStyle.Bold(true).Render("Disk Audit")
+	var right string
+	now := time.Now()
+	switch {
+	case m.scanning && m.report != nil:
+		right = accentStyle.Render(spinner(now)) + " " + m.scanProgress(m.width >= 90)
+	case m.report != nil:
+		var parts []string
+		if m.report.Space.Total > 0 && m.width >= 72 {
+			used := max(0, min(1, 1-float64(m.available())/float64(m.report.Space.Total)))
+			fill := barStyle
+			if used >= .9 {
+				fill = badStyle
+			} else if used >= .75 {
+				fill = warnStyle
 			}
-			lines = append(lines, m.fit(capacity))
+			parts = append(parts, meterBar(used, 10, fill)+" "+humanBytes(m.available())+" free")
 		}
-		summary := fmt.Sprintf("%s scanned · %d scan issues", humanBytes(m.report.Total.Allocated), m.issueCount())
-		if m.width >= 65 {
-			summary = fmt.Sprintf("%s scanned · %d entries · %d scan issues",
-				humanBytes(m.report.Total.Allocated), m.report.Entries, m.issueCount())
+		if !m.report.Started.IsZero() {
+			label := "scanned " + ago(m.report.Started, now)
+			if m.width >= 110 {
+				label = "scan " + m.report.Started.Local().Format("Jan 2, 2006 15:04")
+			}
+			parts = append(parts, mutedStyle.Render(label))
 		}
-		lines = append(lines, m.fit(summary))
+		right = strings.Join(parts, mutedStyle.Render("  ·  "))
 	}
-	if m.tab == coverageTab && m.report != nil && m.height >= 13 && m.issueCount() > 0 {
-		names := make([]string, 0, len(m.report.Issues))
-		for kind, count := range m.report.Issues {
-			if count > 0 {
-				names = append(names, kind)
+	if room := m.width - 1 - ansi.StringWidth(left) - ansi.StringWidth(right) - 4; room >= 12 {
+		root := m.root
+		if m.report != nil {
+			root = shortPath(m.root, m.report.Home)
+		}
+		left += "  " + mutedStyle.Render(tailFit(display(root), room))
+	}
+	gap := m.width - 1 - ansi.StringWidth(left) - ansi.StringWidth(right)
+	if gap < 2 {
+		return m.fitStyled(left + "  " + right)
+	}
+	return left + strings.Repeat(" ", gap) + right
+}
+
+// scanProgress reads the counters the scanner updates about once a second.
+func (m *tuiModel) scanProgress(long bool) string {
+	count := m.scanCount.Load()
+	elapsed := time.Since(m.scanStarted)
+	text := "Scanning"
+	if m.scanBaseline > 0 {
+		text += fmt.Sprintf(" %d%%", min(99, count*100/m.scanBaseline))
+	}
+	if long || m.scanBaseline == 0 {
+		text += " · " + thousands(count) + " entries"
+	}
+	if long {
+		text += " · " + clock(elapsed)
+	}
+	return text
+}
+
+func (m *tuiModel) queueTotals() (count int, size bytesUsed) {
+	for _, target := range m.marked {
+		size.add(target.size)
+	}
+	return len(m.marked), size
+}
+
+// tabBar fits eight full labels in 80 columns. Narrower terminals show the
+// active label and digits for the rest. Find highlights the Browse slot.
+func (m *tuiModel) tabBar() string {
+	active := m.tab
+	if active == findTab {
+		active = browseTab
+	}
+	count, size := m.queueTotals()
+	labels := func(queue string) []string {
+		names := make([]string, barTabs)
+		for i := range barTabs {
+			names[i] = tuiTabs[i]
+		}
+		names[markedTab] = queue
+		if m.tab == findTab {
+			names[browseTab] = "Find"
+		}
+		return names
+	}
+	// Roomy tabs pad every label. Tight tabs pad only the active one and
+	// separate the rest with one space.
+	render := func(names []string, tight bool) (string, int) {
+		var b strings.Builder
+		width := 0
+		for i, name := range names {
+			if tuiTab(i) == active {
+				label := fmt.Sprintf(" %d %s ", i+1, name)
+				width += ansi.StringWidth(label)
+				b.WriteString(tabActiveStyle.Render(label))
+				continue
+			}
+			digit := accentStyle.Render(fmt.Sprintf("%d", i+1)) + " " + tabStyle.Render(name)
+			plain := fmt.Sprintf("%d %s", i+1, name)
+			if tight {
+				if i > 0 && tuiTab(i-1) != active {
+					b.WriteString(" ")
+					width++
+				}
+				b.WriteString(digit)
+				width += ansi.StringWidth(plain)
+				continue
+			}
+			b.WriteString(" " + digit + " ")
+			width += ansi.StringWidth(plain) + 2
+		}
+		return b.String(), width
+	}
+	queue := fmt.Sprintf("Queue (%d)", count)
+	for _, tight := range []bool{false, true} {
+		for _, name := range []string{fmt.Sprintf("Queue (%d · %s)", count, humanBytes(size.Allocated)), queue} {
+			if count == 0 && name != queue {
+				continue
+			}
+			if bar, width := render(labels(name), tight); width < m.width {
+				return bar
 			}
 		}
-		slices.Sort(names)
-		var counts []string
-		for _, kind := range names {
-			counts = append(counts, fmt.Sprintf("%s %d", issueLabel(kind), m.report.Issues[kind]))
-		}
-		lines = append(lines, m.fit(strings.Join(counts, " · ")))
 	}
-	return lines
+	names := labels(queue)
+	var b strings.Builder
+	for i := range barTabs {
+		if tuiTab(i) == active {
+			b.WriteString(tabActiveStyle.Render(fmt.Sprintf(" %d %s ", i+1, names[i])))
+			continue
+		}
+		digit := fmt.Sprintf(" %d", i+1)
+		if tuiTab(i) == markedTab && count > 0 {
+			digit += fmt.Sprintf("(%d)", count)
+		}
+		b.WriteString(tabStyle.Render(digit + " "))
+	}
+	return m.fitStyled(b.String())
 }
 
 func (m *tuiModel) pendingDeletionLabel() string {
 	return fmt.Sprintf("%s (%d)", tuiTabs[markedTab], len(m.marked))
 }
 
-func (m *tuiModel) navigation() (string, bool) {
-	names := tuiTabs
-	names[markedTab] = m.pendingDeletionLabel()
-	width := 0
-	for _, name := range names {
-		width += len(name) + 4
+// viewTitle names what the table shows, with totals on the right.
+func (m *tuiModel) viewTitle() string {
+	left, right := m.subtitle(), m.subtitleStats()
+	left = titleStyle.Render(m.fit(left))
+	if right == "" {
+		return left
 	}
-	padding := " "
-	if width >= m.width {
-		padding = ""
+	right = mutedStyle.Render(right)
+	gap := m.width - 1 - ansi.StringWidth(left) - ansi.StringWidth(right)
+	if gap < 2 {
+		return left
 	}
-	var labels []string
-	length := 0
-	for i, name := range names {
-		label := fmt.Sprintf(" %d %s%s", (i+1)%10, name, padding)
-		length += len(label)
-		if tuiTab(i) == m.tab {
-			label = activeStyle.Render(label)
-		}
-		labels = append(labels, label)
-	}
-	if length >= m.width {
-		label := activeStyle.Render(fmt.Sprintf(" %d %s ", (m.tab+1)%10, names[m.tab]))
-		return ansi.Truncate(label+"  Tab next view", m.width-1, "…"), true
-	}
-	return strings.Join(labels, ""), false
+	return left + strings.Repeat(" ", gap) + right
 }
 
-func (m *tuiModel) bodyHeight() int {
-	rows := 3
-	if m.height >= 15 {
-		rows++
+func (m *tuiModel) subtitleStats() string {
+	if m.report == nil {
+		return ""
 	}
-	if m.report != nil && m.tab == overviewTab {
-		rows++
-		if m.report.Space.Total > 0 {
-			rows++
+	switch m.tab {
+	case browseTab:
+		return humanBytes(m.browseTotal) + " · " + plural(int64(len(m.rows)), "item")
+	case filesTab, findTab:
+		if len(m.rows) > 0 {
+			return plural(int64(len(m.rows)), "item") + " · sorted by " + strings.ToLower(tuiSorts[m.sort])
+		}
+	case cleanupTab:
+		var private int64
+		for _, row := range m.rows {
+			private += row.item.Size.Private
+		}
+		return plural(int64(len(m.rows)), "item") + " · " + humanBytes(private) + " private"
+	case growthTab:
+		if m.delta != nil {
+			return "scanned " + signedSize(m.delta.Allocated.Change)
 		}
 	}
-	if m.report != nil && m.tab == coverageTab && m.height >= 13 && m.issueCount() > 0 {
-		rows++
-	}
-	return max(1, m.height-4-rows)
+	return ""
 }
+
+func (m *tuiModel) bodyHeight() int  { return m.layout().body }
 func (m *tuiModel) page() int        { return max(1, m.bodyHeight()-1) }
-func (m *tuiModel) overlayPage() int { return max(1, m.height-5) }
+func (m *tuiModel) overlayPage() int { return max(1, m.height-6) }
 
 func (m *tuiModel) clampScroll() {
 	m.helpOffset = max(0, min(m.helpOffset, len(tuiHelp)-m.overlayPage()))
-	if m.tab == apfsTab || m.tab == chartsTab {
+	if m.tab == chartsTab {
 		m.textOffset = max(0, min(m.textOffset, len(m.textLines())-m.bodyHeight()))
 	}
+}
+
+// footer is the status line and key bar, plus two detail lines for the
+// selected row when no inspector is shown.
+func (m *tuiModel) footer(inspector bool) []string {
+	first, second := m.detail()
+	keys := m.keyBar()
+	if inspector || m.tab == chartsTab && m.width >= 100 {
+		if !m.filtering && m.removalDone == nil && m.loading == "" && !m.statusVisible() && m.tab != chartsTab {
+			first = ""
+		}
+		return []string{first, keys}
+	}
+	return []string{first, second, keys}
+}
+
+func (m *tuiModel) statusVisible() bool {
+	return m.status != "" && (m.statusAt.IsZero() || time.Since(m.statusAt) <= 6*time.Second)
+}
+
+func plural(n int64, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	if strings.HasSuffix(noun, "y") {
+		return thousands(n) + " " + strings.TrimSuffix(noun, "y") + "ies"
+	}
+	return thousands(n) + " " + noun + "s"
+}
+
+func (m *tuiModel) statusStyle() lipgloss.Style {
+	switch m.statusKind {
+	case statusGood:
+		return goodStyle.Bold(true)
+	case statusBad:
+		return badStyle.Bold(true)
+	}
+	return titleStyle
 }
 
 func (m *tuiModel) detail() (string, string) {
@@ -189,34 +365,38 @@ func (m *tuiModel) detail() (string, string) {
 			label = "Find  "
 		}
 		query := tailFit(display(m.filter)+"▌", m.width-1-len(label))
-		return titleStyle.Render(label + query), m.fit("Enter keep · Esc clear")
+		return accentStyle.Bold(true).Render(label) + query, mutedStyle.Render(m.fit("Enter keep · ↑↓ move · Esc clear"))
+	}
+	if m.removalDone != nil {
+		done := min(m.removalDone.Load()+1, int64(m.removalTotal))
+		text := fmt.Sprintf("Deleting %d of %d… · Ctrl+C stops", done, m.removalTotal)
+		bar := meterBar(float64(done-1)/float64(max(1, m.removalTotal)), 12, badStyle)
+		return badStyle.Render(spinner(time.Now())) + " " + titleStyle.Render(m.fit(text)) + "  " + bar, m.fit(m.status)
 	}
 	if m.loading != "" {
-		progress := ""
-		if count := m.scanCount.Load(); count > 0 && (m.loading == "Scanning" || m.loading == "Loading scan") {
-			progress = fmt.Sprintf(" · %d entries", count)
-		}
-		return titleStyle.Render(m.fit(m.loading + "…" + progress)), m.fit(m.status)
+		return accentStyle.Render(spinner(time.Now())) + " " + titleStyle.Render(m.fit(m.loading+"…")), m.fit(m.status)
 	}
-	if m.status != "" {
+	if m.statusVisible() {
 		note := ""
 		if row, ok := m.selected(); ok && m.tab == markedTab {
 			note = row.note
 		}
-		return titleStyle.Render(m.fit(m.status)), m.fit(note)
+		return m.statusStyle().Render(m.fit(m.status)), m.fit(note)
 	}
 	if m.tab == chartsTab {
 		return m.chartDetail()
 	}
 	row, ok := m.selected()
-	if !ok {
+	if !ok || m.report == nil {
 		return "", ""
 	}
 	switch m.tab {
 	case overviewTab:
-		return m.fit(row.name), m.fit("Enter to find saved paths in this category")
-	case coverageTab:
-		return m.fit(row.item.Path), m.fit(row.note)
+		return m.fit(row.name), mutedStyle.Render(m.fit("Enter lists saved paths in this category"))
+	case diskTab:
+		return m.fit(shortPath(row.item.Path, m.report.Home)), mutedStyle.Render(m.fit(row.note))
+	case growthTab:
+		return m.fit(shortPath(row.item.Path, m.report.Home)), mutedStyle.Render(m.fit(row.note))
 	}
 	detail := row.note
 	if row.item.Incomplete {
@@ -235,41 +415,55 @@ func (m *tuiModel) detail() (string, string) {
 			detail += time.Unix(row.item.Modified, 0).Format("Modified Jan 2, 2006 15:04")
 		}
 	}
-	if m.report != nil {
-		return m.fit(shortPath(row.item.Path, m.report.Home)), m.fit(detail)
-	}
-	return m.fit(row.item.Path), m.fit(detail)
+	return m.fit(shortPath(row.item.Path, m.report.Home)), mutedStyle.Render(m.fit(detail))
 }
 
-func (m *tuiModel) contextKeys() string {
-	const mark = "Space mark · a mark all · "
+// keyBar lists the keys for the open view, then the global ones, and drops
+// whatever does not fit.
+func (m *tuiModel) keyBar() string {
+	var pairs []string
+	switch {
+	case m.report == nil:
+		pairs = []string{"r", "scan", "q", "quit"}
+		return keyHints(pairs...)
+	}
 	switch m.tab {
 	case overviewTab:
-		return "2 browse · 8 coverage · r scan"
+		pairs = []string{"enter", "paths in category", "4", "cleanup", "r", "scan again"}
 	case browseTab:
-		return "Enter open · Backspace parent · " + mark + "d review · / filter · s size"
+		pairs = []string{"enter", "open", "⌫", "up", "space", "mark", "d", "queue", "f", "find", "/", "filter", "s", "size"}
 	case filesTab:
-		return mark + "d review · p reveal"
+		pairs = []string{"space", "mark", "d", "queue", "p", "show in folder", "/", "filter", "s", "size"}
 	case cleanupTab:
-		return mark + "d review · o age"
-	case growthTab:
-		if len(m.baselines) > 0 {
-			return "b choose baseline · / filter"
-		}
-		return "r save a scan · / filter"
-	case apfsTab:
-		return "↑↓ scroll · PgUp/PgDn page"
-	case chartsTab:
-		return "↑↓ select · Enter open · Backspace up · click a box · PgUp/PgDn scroll · o age"
-	case findTab:
-		return mark + "d review · Enter open/reveal · / edit"
-	case coverageTab:
-		return "/ filter · 1 overview"
+		pairs = []string{"space", "mark", "a", "mark all", "d", "queue", "o", "age", "p", "show in folder"}
 	case markedTab:
-		return "Space unmark · / filter · d preview"
-	default:
-		return ""
+		pairs = []string{"d", "delete…", "space", "unmark", "/", "filter", "p", "show in folder"}
+	case growthTab:
+		pairs = []string{"enter", "open", "b", "baseline", "/", "filter"}
+	case chartsTab:
+		pairs = []string{"↑↓", "select", "enter", "open", "⌫", "up", "click", "open", "o", "age"}
+	case diskTab:
+		pairs = []string{"F", "full disk access", "/", "filter", "r", "scan again"}
+	case findTab:
+		pairs = []string{"enter", "open", "p", "show in folder", "space", "mark", "/", "edit"}
 	}
+	if m.report != nil && m.tab != overviewTab && m.tab != chartsTab {
+		pairs = append(pairs, "y", "copy", "O", "finder")
+	}
+	pairs = append(pairs, ":", "commands", "?", "help", "q", "quit")
+	limit := m.width - 1
+	var out string
+	for i := 0; i+1 < len(pairs); i += 2 {
+		next := keyHints(pairs[i], pairs[i+1])
+		if out != "" {
+			next = out + "  " + next
+		}
+		if ansi.StringWidth(next) > limit {
+			break
+		}
+		out = next
+	}
+	return out
 }
 
 func (m *tuiModel) subtitle() string {
@@ -278,7 +472,7 @@ func (m *tuiModel) subtitle() string {
 		filter = " · " + m.filter
 	}
 	if m.report == nil {
-		if m.loading == "" {
+		if m.loading == "" && !m.scanning {
 			return "Press r to scan " + m.root
 		}
 		return m.root
@@ -306,8 +500,8 @@ func (m *tuiModel) subtitle() string {
 			return text + filter
 		}
 		return "Growth between scans" + filter
-	case apfsTab:
-		return "APFS volumes and snapshots"
+	case diskTab:
+		return "Volumes and snapshots"
 	case chartsTab:
 		return "Charts · " + shortPath(m.root, m.report.Home)
 	case findTab:
@@ -315,13 +509,16 @@ func (m *tuiModel) subtitle() string {
 			return "Find · " + m.findCategory + filter
 		}
 		return "Find in saved scan" + filter
-	case coverageTab:
-		return fmt.Sprintf("Coverage · %d issues · %d sampled", m.issueCount(), len(m.report.Problems)) + filter
 	case markedTab:
+		count, size := m.queueTotals()
+		totals := fmt.Sprintf("%s allocated · %s private", humanBytes(size.Allocated), humanBytes(size.Private))
 		if m.filter != "" {
-			return fmt.Sprintf("%d of %d marked%s", len(m.rows), len(m.marked), filter)
+			return fmt.Sprintf("%d of %d marked · %s%s", len(m.rows), count, totals, filter)
 		}
-		return "Review marked items"
+		if count == 0 {
+			return "Queue is empty"
+		}
+		return fmt.Sprintf("%d marked · %s", count, totals)
 	default:
 		return ""
 	}
@@ -374,8 +571,11 @@ func (m *tuiModel) emptyTable() string {
 	case overviewTab:
 		return "No allocated bytes by category."
 	case growthTab:
+		if m.historyLoading {
+			return "Reading scan history…"
+		}
 		if m.delta == nil {
-			return "Press r to scan again and compare."
+			return "No earlier scan of this root. Press r to scan again and compare."
 		}
 		if m.filter == "" {
 			return "No directory allocation changes recorded."
@@ -383,53 +583,82 @@ func (m *tuiModel) emptyTable() string {
 	case findTab:
 		if m.findCategory == "" && strings.TrimSpace(m.filter) == "" {
 			if m.filtering {
-				return "Type a path or category."
+				return "Type words from a path or category."
 			}
 			return "Press / to search saved paths."
 		}
 		return "No saved paths match."
-	case coverageTab:
+	case diskTab:
 		if m.filter == "" {
 			if m.issueCount() == 0 {
-				return "No scan issues recorded."
+				return "No scan issues recorded. Every folder was read."
 			}
 			return "No example paths recorded for these issues."
 		}
 	case cleanupTab:
 		if m.filter == "" && m.days > 0 {
-			return "No candidates. Press o to include all ages."
+			return "No candidates at least 7 days old. Press o to include all ages."
+		}
+		if m.filter == "" {
+			return "No cleanup candidates in this scan."
 		}
 	case markedTab:
 		if m.filter != "" {
 			return "No marked paths match."
 		}
-		return "Mark items with Space or a."
+		return "Mark items with Space in Browse, Files, Cleanup or Find. They wait here until you delete them."
+	case browseTab:
+		if m.filter == "" {
+			return "Nothing above the size floor in this folder."
+		}
 	}
 	return "No matching entries."
 }
 
-func (m *tuiModel) table() []string {
+func (m *tuiModel) table(height int) []string {
+	width := m.tableWidth()
 	if len(m.rows) == 0 {
 		if m.loading != "" || m.report == nil {
 			return nil
 		}
-		return []string{m.fit(m.emptyTable())}
+		text := ansi.Wrap(m.emptyTable(), max(1, width-2), "")
+		var lines []string
+		for _, line := range strings.Split(text, "\n") {
+			lines = append(lines, "  "+mutedStyle.Render(line))
+		}
+		return lines
 	}
-	lines := []string{titleStyle.Render(m.tableRow(tuiRow{}, -1))}
-	end := min(len(m.rows), m.offset+m.page())
+	lines := []string{m.tableRow(tuiRow{}, -1, width)}
+	end := min(len(m.rows), m.offset+max(1, height-1))
 	for i := m.offset; i < end; i++ {
-		lines = append(lines, m.tableRow(m.rows[i], i))
+		lines = append(lines, m.tableRow(m.rows[i], i, width))
 	}
 	return lines
 }
 
-func (m *tuiModel) tableRow(row tuiRow, i int) string {
+type tuiCell struct {
+	text  string
+	width int
+	left  bool
+	style lipgloss.Style
+}
+
+func sizeCell(text string) tuiCell { return tuiCell{text: text, width: 10, style: plainStyle} }
+
+// tableRow lays out one row. Optional columns appear as the table widens:
+// a share bar in Browse, action and age in Cleanup, age in Files and Find.
+func (m *tuiModel) tableRow(row tuiRow, i, width int) string {
+	header := i < 0
 	name := row.name
 	if row.item.Incomplete {
 		name += " [partial]"
 	}
-	var cells []string
+	var cells []tuiCell
 	path := true
+	now := time.Now()
+	head := func(text string, w int, left bool) tuiCell {
+		return tuiCell{text: text, width: w, left: left, style: headStyle}
+	}
 	switch m.tab {
 	case overviewTab:
 		path = false
@@ -437,96 +666,182 @@ func (m *tuiModel) tableRow(row tuiRow, i int) string {
 		if m.report.Total.Allocated > 0 {
 			share = float64(row.item.Size.Allocated) / float64(m.report.Total.Allocated)
 		}
-		if i < 0 {
-			name, cells = "Category", []string{"Allocated", "Share"}
-		} else {
-			part := fmt.Sprintf("%.0f%%", share*100)
-			if share > 0 && share < .01 {
-				part = "<1%"
+		if header {
+			name = "Category"
+			if width >= 60 {
+				cells = append(cells, head("", 16, true))
 			}
-			cells = []string{humanBytes(row.item.Size.Allocated), part}
+			cells = append(cells, head("Allocated", 10, false), head("Share", 5, false))
+			break
 		}
-		values := fmt.Sprintf("%12s %6s", cells[0], cells[1])
-		if m.width >= 69 {
-			bar := strings.Repeat(" ", 16)
-			if i >= 0 {
-				bar = meter(share, 16)
-			}
-			values = bar + " " + values
+		if width >= 60 {
+			cells = append(cells, tuiCell{text: meterBar(share, 16, chartPalette[i%len(chartPalette)]), width: 16, left: true, style: plainStyle})
 		}
-		return m.rowLine(name, values, path, i == m.cursor, "")
+		part := sharePercent(row.item.Size.Allocated, m.report.Total.Allocated)
+		cells = append(cells, sizeCell(humanBytes(row.item.Size.Allocated)), tuiCell{text: part, width: 5, style: mutedStyle})
 	case growthTab:
-		if i < 0 {
-			name, cells = "Directory", []string{"Change"}
-		} else {
-			cells = []string{signedSize(row.change)}
+		if header {
+			name = "Directory"
+			cells = append(cells, head("Change", 11, false))
+			if width >= 64 {
+				cells = append(cells, head("Now", 10, false))
+			}
+			break
 		}
-	case coverageTab:
-		if i < 0 {
-			name, cells = "Path", []string{"Issue"}
-		} else {
-			cells = []string{row.item.Category}
+		style := growStyle
+		if row.change < 0 {
+			style = goodStyle
 		}
+		cells = append(cells, tuiCell{text: signedSize(row.change), width: 11, style: style})
+		if width >= 64 {
+			cells = append(cells, tuiCell{text: humanBytes(row.item.Size.Allocated), width: 10, style: mutedStyle})
+		}
+	case diskTab:
+		if header {
+			name = "Path"
+			cells = append(cells, head("Issue", 14, false))
+			break
+		}
+		cells = append(cells, tuiCell{text: row.item.Category, width: 14, style: warnStyle})
 	default:
 		size := row.item.Size
 		labels := [...]string{privateLabel(size), humanBytes(size.Allocated), humanBytes(size.Logical)}
+		titles := [...]string{"Private", "Allocated", "Logical"}
 		metric := m.sort
 		if m.tab == markedTab {
 			metric = 1
 		}
-		if i < 0 {
-			name = "Path"
-			labels = [...]string{"Private", "Allocated", "Logical"}
+		second := 1
+		if metric == 1 {
+			second = 0
 		}
-		cells = append(cells, labels[metric])
-		if m.width >= 70 {
-			second := 1
-			if metric == 1 {
-				second = 0
+		if header {
+			name = "Name"
+			if m.tab != browseTab {
+				name = "Path"
 			}
-			cells = append(cells, labels[second])
+		}
+		if m.tab == browseTab && width >= 60 {
+			if header {
+				cells = append(cells, head("Share", 13, true))
+			} else {
+				share := 0.0
+				if m.browseTotal > 0 {
+					share = float64(size.Allocated) / float64(m.browseTotal)
+				}
+				cells = append(cells, tuiCell{text: meterBar(share, 8, accentStyle) + " " +
+					fmt.Sprintf("%4s", sharePercent(size.Allocated, m.browseTotal)), width: 13, left: true, style: plainStyle})
+			}
+		}
+		if m.tab == cleanupTab && width >= 84 {
+			if header {
+				cells = append(cells, head("Action", 13, true))
+			} else {
+				cells = append(cells, tuiCell{text: row.item.Action, width: 13, left: true, style: mutedStyle})
+			}
+		}
+		if (m.tab == cleanupTab || m.tab == filesTab || m.tab == findTab || m.tab == browseTab) && width >= 66 {
+			if header {
+				cells = append(cells, head("Age", 4, false))
+			} else {
+				cells = append(cells, tuiCell{text: ageShort(row.item.Modified, now), width: 4, style: mutedStyle})
+			}
+		}
+		if header {
+			cells = append(cells, head(titles[metric], 10, false))
+		} else {
+			cells = append(cells, sizeCell(labels[metric]))
+		}
+		if width >= 72 {
+			if header {
+				cells = append(cells, head(titles[second], 10, false))
+			} else {
+				cells = append(cells, tuiCell{text: labels[second], width: 10, style: mutedStyle})
+			}
 		}
 	}
-	for j, cell := range cells {
-		cells[j] = fmt.Sprintf("%12s", ansi.Truncate(display(cell), 12, "…"))
-	}
-	mark := ""
+	var mark tuiCell
 	if m.canMark() {
-		mark = "   "
-		if i >= 0 {
+		mark = tuiCell{text: "   ", width: 3, left: true, style: plainStyle}
+		if !header {
 			itemPath := localRemovalPath(row.item.Path)
 			switch markedPath := coveringPath(m.marked, itemPath); markedPath {
 			case "":
-				mark = "[ ]"
+				mark = tuiCell{text: "[ ]", width: 3, left: true, style: faintStyle}
 			case itemPath:
-				mark = "[x]"
+				mark = tuiCell{text: "[x]", width: 3, left: true, style: badStyle.Bold(true)}
 			default:
-				mark = "[~]"
+				mark = tuiCell{text: "[~]", width: 3, left: true, style: warnStyle}
 			}
 		}
 	} else if m.tab == markedTab {
-		mark = " "
-		if row.note != "" {
-			mark = "!"
+		mark = tuiCell{text: " ", width: 1, left: true, style: plainStyle}
+		if row.note != "" && !header {
+			mark = tuiCell{text: "!", width: 1, left: true, style: badStyle.Bold(true)}
 		}
 	}
-	return m.rowLine(name, strings.Join(cells, " "), path, i == m.cursor, mark)
+	nameStyle := plainStyle
+	if header {
+		nameStyle = headStyle
+	} else if row.dir {
+		nameStyle = titleStyle
+	}
+	return m.rowLine(width, !header && i == m.cursor, mark, tuiCell{text: name, left: true, style: nameStyle}, path, cells)
 }
 
-func (m *tuiModel) rowLine(name, values string, path, selected bool, mark string) string {
-	marker := " "
+// rowLine joins a cursor, an optional mark, the name and the value cells
+// into exactly width cells. A selected row drops per-cell colors so its
+// background runs unbroken.
+func (m *tuiModel) rowLine(width int, selected bool, mark, name tuiCell, path bool, cells []tuiCell) string {
+	cursor := tuiCell{text: " ", width: 1, left: true, style: plainStyle}
 	if selected {
-		marker = "›"
+		cursor.text = "›"
 	}
-	marker += mark + " "
-	width := m.width - 4 - len(mark) - ansi.StringWidth(values)
-	name = display(name)
+	parts := []tuiCell{cursor}
+	if mark.width > 0 {
+		parts = append(parts, mark)
+	}
+	used := len(parts) + len(cells) // one space after each part before the name and before each cell
+	for _, c := range parts {
+		used += c.width
+	}
+	for _, c := range cells {
+		used += c.width
+	}
+	name.width = max(1, width-used)
+	name.text = display(name.text)
 	if path {
-		name = tailFit(name, width)
+		name.text = tailFit(name.text, name.width)
 	} else {
-		name = ansi.Truncate(name, width, "…")
+		name.text = ansi.Truncate(name.text, name.width, "…")
 	}
-	line := marker + padRight(name, width) + " " + values
+	parts = append(append(parts, name), cells...)
+	var b strings.Builder
+	for i, c := range parts {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		text := c.text
+		if selected {
+			text = ansi.Strip(text)
+		}
+		if ansi.StringWidth(text) > c.width {
+			text = ansi.Truncate(text, c.width, "…")
+		}
+		pad := strings.Repeat(" ", max(0, c.width-ansi.StringWidth(text)))
+		if !selected {
+			text = c.style.Render(text)
+		}
+		if c.left {
+			b.WriteString(text + pad)
+		} else {
+			b.WriteString(pad + text)
+		}
+	}
+	line := b.String()
+	if ansi.StringWidth(line) > width {
+		line = ansi.Truncate(line, width, "")
+	}
 	if selected {
 		return activeStyle.Render(line)
 	}
@@ -549,46 +864,295 @@ func meter(share float64, width int) string {
 	return strings.Repeat("█", filled) + strings.Repeat("░", width-filled)
 }
 
-var tuiHelp = []string{
-	"1 Overview           2 Browse",
-	"3 Files              4 Cleanup",
-	"5 Growth             6 APFS",
-	"7 / f Find           8 / i Coverage",
-	"9                   Pending Deletion",
-	"0 / c               Charts",
-	"Charts ↑↓ / Enter   Select / open a box",
-	"Charts click        Open the folder clicked",
-	"Tab / Shift+Tab     Switch views",
-	"↑ ↓ / j k           Move",
-	"PgUp / PgDn         Page",
-	"Enter / Backspace   Open / parent",
-	"p                   Reveal in folder",
-	"/                   Filter table",
-	"s                   Change size metric",
-	"r                   Scan and save",
-	"b                   Growth baseline",
-	"o                   Cleanup age",
-	"Space               Mark / unmark item",
-	"[x] marked          [~] in marked folder",
-	"a                   Mark matching rows",
-	"d                   Queue / preview deletion",
-	"q                   Quit",
+// summary is the dashboard above the Overview and Disk tables, cut to room
+// lines so the table keeps at least three.
+func (m *tuiModel) summary(room int) []string {
+	if m.report == nil || room <= 0 {
+		return nil
+	}
+	var lines []string
+	switch m.tab {
+	case overviewTab:
+		lines = m.overviewSummary()
+	case diskTab:
+		lines = m.diskSummary()
+	default:
+		return nil
+	}
+	if len(lines) > room {
+		lines = lines[:room]
+	}
+	return lines
 }
 
-func (m *tuiModel) overlay(title string, body []string, keys string) string {
-	lines := []string{titleStyle.Render("Disk Audit"), "", titleStyle.Render(title)}
-	for _, row := range body {
-		lines = append(lines, row)
+func (m *tuiModel) summaryLine(label, text string) string {
+	if m.width < 60 {
+		return m.fitStyled(text)
 	}
-	for len(lines) < m.height-1 {
+	return m.fitStyled(mutedStyle.Render(padRight(label, 10)) + text)
+}
+
+func (m *tuiModel) overviewSummary() []string {
+	r := m.report
+	var lines []string
+	if r.Space.Total > 0 {
+		used := max(0, min(1, 1-float64(m.available())/float64(r.Space.Total)))
+		fill := barStyle
+		if used >= .9 {
+			fill = badStyle
+		} else if used >= .75 {
+			fill = warnStyle
+		}
+		capacity := fmt.Sprintf("%s free of %s", humanBytes(m.available()), humanBytes(r.Space.Total))
+		if m.width >= 66 {
+			capacity = meterBar(used, min(28, m.width/4), fill) + fmt.Sprintf(" %.0f%% used · ", used*100) + capacity
+		}
+		lines = append(lines, m.summaryLine("Capacity", capacity))
+	}
+	issues := plural(m.issueCount(), "scan issue")
+	scanned := fmt.Sprintf("%s · %s", humanBytes(r.Total.Allocated), issues)
+	if m.width >= 65 {
+		scanned = fmt.Sprintf("%s in %s · %s", humanBytes(r.Total.Allocated), plural(r.Entries, "entry"), issues)
+	}
+	lines = append(lines, m.summaryLine("Scanned", scanned))
+	var reclaim int64
+	var candidates int
+	for _, it := range planItems(r, m.days, len(r.Candidates), time.Now(), "", "private") {
+		if coveringPath(m.removed, localRemovalPath(it.Path)) == "" {
+			reclaim += it.Size.Private
+			candidates++
+		}
+	}
+	if candidates > 0 {
+		age := "of any age"
+		if m.days > 0 {
+			age = fmt.Sprintf("%d+ days old", m.days)
+		}
+		lines = append(lines, m.summaryLine("Reclaim", goodStyle.Bold(true).Render(humanBytes(reclaim))+
+			fmt.Sprintf(" in %s %s · ", plural(int64(candidates), "cleanup candidate"), age)+keyStyle.Render("4")+" to review"))
+	}
+	if count, size := m.queueTotals(); count > 0 {
+		lines = append(lines, m.summaryLine("Queue", fmt.Sprintf("%d marked · %s allocated · ", count, humanBytes(size.Allocated))+
+			keyStyle.Render("5")+" to review"))
+	}
+	if d := m.delta; d != nil {
+		style := growStyle
+		if d.Allocated.Change < 0 {
+			style = goodStyle
+		}
+		lines = append(lines, m.summaryLine("Growth", style.Render(signedSize(d.Allocated.Change))+" since "+
+			d.OldScan.Local().Format("Jan 2 15:04")+" · free "+signedSize(d.Available.Change)+" · "+keyStyle.Render("6")+" to compare"))
+	}
+	if denied := r.Issues["permission"]; denied > 0 {
+		lines = append(lines, m.summaryLine("Access", warnStyle.Render(plural(denied, "path")+" could not be read")+
+			" · "+keyStyle.Render("F")+" opens Full Disk Access"))
+	}
+	return append(lines, "")
+}
+
+func (m *tuiModel) diskSummary() []string {
+	var lines []string
+	d := m.diagnostics
+	switch {
+	case m.diskLoading:
+		lines = append(lines, accentStyle.Render(spinner(time.Now()))+" "+mutedStyle.Render("Reading APFS volumes and snapshots"))
+	case d != nil:
+		if c := d.Container; c != nil {
+			lines = append(lines, m.summaryLine("Container", fmt.Sprintf("%s · %s used · %s free", c.ContainerReference,
+				humanBytes(c.CapacityCeiling-c.CapacityFree), humanBytes(c.CapacityFree))))
+			for _, vol := range c.Volumes {
+				role := strings.Join(vol.Roles, ", ")
+				if role == "" {
+					role = vol.Name
+				}
+				snaps := fmt.Sprintf("%d snapshots", len(vol.Snapshots))
+				if len(vol.Snapshots) == 1 {
+					snaps = "1 snapshot"
+				}
+				if vol.SnapshotError != "" {
+					snaps = "snapshots unavailable"
+				}
+				lines = append(lines, m.summaryLine("", fmt.Sprintf("%-14s %10s  ", role, humanBytes(vol.CapacityInUse))+mutedStyle.Render(snaps)))
+			}
+		}
+		lines = append(lines, m.summaryLine("Unlinked", fmt.Sprintf("%s held open · %s logical",
+			plural(int64(d.Unlinked.Count), "deleted file"), humanBytes(d.Unlinked.LogicalBytes))))
+		if d.Unlinked.Error != "" {
+			lines = append(lines, m.summaryLine("", warnStyle.Render(d.Unlinked.Error)))
+		}
+		for _, e := range d.Errors {
+			lines = append(lines, m.summaryLine("", warnStyle.Render(e)))
+		}
+	}
+	lines = append(lines, "", titleStyle.Render(m.fit(fmt.Sprintf("Scan coverage · %s · %d sampled", plural(m.issueCount(), "issue"), len(m.report.Problems)))))
+	if m.issueCount() > 0 {
+		names := make([]string, 0, len(m.report.Issues))
+		for kind, count := range m.report.Issues {
+			if count > 0 {
+				names = append(names, kind)
+			}
+		}
+		slices.Sort(names)
+		var counts []string
+		for _, kind := range names {
+			counts = append(counts, fmt.Sprintf("%s %d", issueLabel(kind), m.report.Issues[kind]))
+		}
+		text := strings.Join(counts, " · ")
+		if m.report.Issues["permission"] > 0 {
+			text += " · " + keyStyle.Render("F") + " Full Disk Access, then r"
+		}
+		lines = append(lines, m.fitStyled(mutedStyle.Render(text)))
+	}
+	return lines
+}
+
+// welcome fills the body before the first report: scan progress, or the
+// error that stopped it.
+func (m *tuiModel) welcome(height int) []string {
+	now := time.Now()
+	var lines []string
+	switch {
+	case m.scanning:
+		count := m.scanCount.Load()
+		elapsed := time.Since(m.scanStarted)
+		rate := ""
+		if elapsed > time.Second && count > 0 {
+			rate = " · " + thousands(int64(float64(count)/elapsed.Seconds())) + " per second"
+		}
+		lines = append(lines,
+			titleStyle.Render(m.fit("Scanning "+display(m.root))),
+			accentStyle.Render(spinner(now))+" "+m.fit(thousands(count)+" entries"+rate+" · "+clock(elapsed)))
+		if p := m.scanPath.Load(); p != nil {
+			lines = append(lines, mutedStyle.Render(tailFit(display(*p), m.width-3)))
+		} else {
+			lines = append(lines, "")
+		}
+		lines = append(lines, "",
+			mutedStyle.Render(m.fit("Disk Audit reads sizes only. Nothing is deleted until you confirm in Queue.")),
+			mutedStyle.Render(m.fit("The scan is saved to ~/Library/Application Support/disk-audit.")))
+	case m.loading != "":
+		lines = append(lines, accentStyle.Render(spinner(now))+" "+titleStyle.Render(m.fit(m.loading+"…")))
+	default:
+		lines = append(lines, titleStyle.Render(m.fit("No scan loaded")))
+		if m.status != "" {
+			lines = append(lines, badStyle.Render(m.fit(m.status)))
+		}
+		lines = append(lines, "", keyHints("r", "scan "+display(m.root), "q", "quit"))
+	}
+	top := max(0, (height-len(lines))/3)
+	out := make([]string, 0, height)
+	for range top {
+		out = append(out, "")
+	}
+	for _, line := range lines {
+		out = append(out, "  "+line)
+	}
+	for i := range out {
+		out[i] = m.fitStyled(out[i])
+	}
+	return out
+}
+
+var tuiHelp = []string{
+	"# Views",
+	"1 to 8            Views in tab order, from Overview to Disk",
+	"f                 Find saved paths",
+	"c  i              Charts, Disk",
+	"Tab  Shift+Tab    Next or previous view",
+	"# Move",
+	"↑ ↓  j k          Move",
+	"PgUp PgDn         Page (also Ctrl+U, Ctrl+D)",
+	"Home End  g G     First or last row",
+	"Enter             Open a folder, category, result or treemap box",
+	"Backspace         Parent folder",
+	"p                 Show a file in its folder",
+	"# Mark and delete",
+	"Space             Mark or unmark",
+	"a                 Mark every matching row",
+	"d                 Mark and open Queue; in Queue, preview deletion",
+	"[x] [~] [ ]       Marked, inside a marked folder, not marked",
+	"# Selected item",
+	"y                 Copy the path",
+	"O                 Reveal in Finder",
+	"# Tables",
+	"/                 Filter the table",
+	"s                 Size metric: private, allocated, logical",
+	"o                 Cleanup age: 7 days or older, or any age",
+	"b                 Growth baseline",
+	"# Scan",
+	"r                 Scan again and save",
+	"F                 Full Disk Access settings",
+	"# App",
+	":  Ctrl+K         Commands",
+	"?                 This help",
+	"q                 Quit",
+}
+
+func (m *tuiModel) helpView() string {
+	start := m.helpOffset
+	var rows []string
+	for _, line := range tuiHelp[start:min(len(tuiHelp), start+m.overlayPage())] {
+		if title, ok := strings.CutPrefix(line, "# "); ok {
+			rows = append(rows, accentStyle.Bold(true).Render(title))
+			continue
+		}
+		runes := []rune(line)
+		split := min(len(runes), 18)
+		key := strings.TrimRight(string(runes[:split]), " ")
+		rows = append(rows, "  "+keyStyle.Render(key)+strings.Repeat(" ", 18-ansi.StringWidth(key))+string(runes[split:]))
+	}
+	return m.overlay("Keyboard shortcuts", rows, keyHints("↑↓", "scroll", "esc", "close"), 72, false)
+}
+
+// overlay draws a box centered on the screen when there is room, or a plain
+// full screen in small terminals.
+func (m *tuiModel) overlay(title string, body []string, keys string, inner int, danger bool) string {
+	border := faintStyle
+	if danger {
+		border = badStyle
+	}
+	if m.width < 64 || m.height < 16 {
+		lines := []string{accentStyle.Bold(true).Render("Disk Audit"), "", titleStyle.Render(m.fit(title))}
+		for _, row := range body {
+			lines = append(lines, m.fitStyled(row))
+		}
+		for len(lines) < m.height-1 {
+			lines = append(lines, "")
+		}
+		return strings.Join(append(lines[:min(len(lines), m.height-1)], m.fitStyled(keys)), "\n")
+	}
+	boxWidth := min(m.width-1, inner+4)
+	inside := boxWidth - 4
+	left := strings.Repeat(" ", max(0, (m.width-1-boxWidth)/2))
+	head := "╭─ " + title + " "
+	head = ansi.Truncate(head, boxWidth-1, "…")
+	var box []string
+	box = append(box, left+border.Render("╭─ ")+titleStyle.Render(strings.TrimPrefix(head, "╭─ "))+
+		border.Render(strings.Repeat("─", max(0, boxWidth-1-ansi.StringWidth(head)))+"╮"))
+	row := func(text string) string {
+		text = ansi.Truncate(text, inside, "…")
+		return left + border.Render("│") + " " + padRight(text, inside) + " " + border.Render("│")
+	}
+	for _, line := range body {
+		box = append(box, row(line))
+	}
+	box = append(box, row(""), row(keys), left+border.Render("╰"+strings.Repeat("─", boxWidth-2)+"╯"))
+	top := max(0, (m.height-len(box))/2)
+	lines := make([]string, 0, m.height)
+	for range top {
 		lines = append(lines, "")
 	}
-	return strings.Join(append(lines, m.fit(keys)), "\n")
+	lines = append(lines, box...)
+	for len(lines) < m.height {
+		lines = append(lines, "")
+	}
+	return strings.Join(lines[:m.height], "\n")
 }
 
 func (m *tuiModel) baselineView() string {
 	var rows []string
-	for i := m.baselineOffset; i < min(len(m.baselines), m.baselineOffset+m.overlayPage()); i++ {
+	inner := 60
+	for i := m.baselineOffset; i < min(len(m.baselines), m.baselineOffset+m.overlayPage()-3); i++ {
 		b := m.baselines[i]
 		name := b.started.Local().Format("Jan 2, 2006 15:04:05")
 		if m.width < 51 {
@@ -597,13 +1161,15 @@ func (m *tuiModel) baselineView() string {
 		if b.path == m.baselinePath {
 			name += " · active"
 		}
-		if m.width >= 84 {
-			name += " · " + filepath.Base(b.path)
+		name += " · " + ago(b.started, time.Now())
+		cells := []tuiCell{sizeCell(humanBytes(b.allocated))}
+		width := min(m.width-1, inner)
+		if m.width < 64 {
+			width = m.width - 1
 		}
-		values := fmt.Sprintf("%12s", humanBytes(b.allocated))
-		rows = append(rows, m.rowLine(name, values, false, i == m.baselineCursor, ""))
+		rows = append(rows, m.rowLine(width, i == m.baselineCursor, tuiCell{}, tuiCell{text: name, left: true, style: plainStyle}, false, cells))
 	}
-	return m.overlay("Choose a baseline", rows, "↑↓ move · Enter compare · Esc close")
+	return m.overlay("Choose a baseline", rows, keyHints("↑↓", "move", "enter", "compare", "esc", "close"), inner, false)
 }
 
 func (m *tuiModel) coverageReason(root string) string {
@@ -627,79 +1193,81 @@ func (m *tuiModel) textLines() []string {
 	if m.tab == chartsTab {
 		return m.chartLines()
 	}
-	return m.apfsLines()
-}
-
-func (m *tuiModel) apfsLines() []string {
-	d := m.diagnostics
-	if d == nil {
-		return nil
-	}
-	var lines []string
-	if c := d.Container; c != nil {
-		lines = append(lines, fmt.Sprintf("%s   %s used   %s free", c.ContainerReference,
-			humanBytes(c.CapacityCeiling-c.CapacityFree), humanBytes(c.CapacityFree)))
-		for _, vol := range c.Volumes {
-			role := strings.Join(vol.Roles, ", ")
-			if role == "" {
-				role = vol.Name
-			}
-			snaps := fmt.Sprintf("%d snapshots", len(vol.Snapshots))
-			if vol.SnapshotError != "" {
-				snaps = "snapshots unavailable"
-			}
-			lines = append(lines, fmt.Sprintf("  %-14s %-11s %s", role, humanBytes(vol.CapacityInUse), snaps))
-		}
-	}
-	lines = append(lines, fmt.Sprintf("Open unlinked  %d visible files · %s logical",
-		d.Unlinked.Count, humanBytes(d.Unlinked.LogicalBytes)))
-	if d.Unlinked.Error != "" {
-		lines = append(lines, d.Unlinked.Error)
-	}
-	lines = append(lines, d.Errors...)
-	for i := range lines {
-		lines[i] = m.fit(lines[i])
-	}
-	return lines
+	return nil
 }
 
 func (m *tuiModel) fit(text string) string {
 	return ansi.Truncate(display(text), max(0, m.width-1), "…")
 }
 
+// removalBoxed reports whether the deletion preview draws as a box.
+func (m *tuiModel) removalBoxed() bool { return m.width >= 64 && m.height >= 16 }
+
 func (m *tuiModel) removalPage() int {
+	if m.removalBoxed() {
+		return max(1, m.height-11)
+	}
 	return max(1, m.height-7)
+}
+
+func (m *tuiModel) removalInner() int {
+	if !m.removalBoxed() {
+		return max(1, m.width-1)
+	}
+	longest := 0
+	for _, target := range m.pendingRemoval.targets {
+		longest = max(longest, ansi.StringWidth(display(target.path)))
+	}
+	return min(m.width-5, max(60, longest))
 }
 
 func (m *tuiModel) layoutRemoval() {
 	pending := m.pendingRemoval
 	pending.lines = pending.lines[:0]
+	inner := m.removalInner()
 	for _, target := range pending.targets {
-		path := ansi.Hardwrap(display(target.path), max(1, m.width-1), true)
+		path := ansi.Hardwrap(display(target.path), max(1, inner), true)
 		pending.lines = append(pending.lines, strings.Split(path, "\n")...)
 	}
 	pending.offset = min(pending.offset, max(0, len(pending.lines)-m.removalPage()))
 }
 
 func (m *tuiModel) removalView() string {
-	header := titleStyle.Render("Disk Audit")
 	pending := m.pendingRemoval
 	page := m.removalPage()
 	prompt := fmt.Sprintf("Permanently delete %d marked items?", len(pending.targets))
 	if len(pending.targets) == 1 {
 		prompt = "Permanently delete 1 marked item?"
 	}
-	end := min(len(pending.lines), pending.offset+page)
-	summary := ""
-	if len(pending.lines) > page {
-		summary = fmt.Sprintf("↑↓ scroll · lines %d–%d of %d", pending.offset+1, end, len(pending.lines))
+	var size bytesUsed
+	for _, target := range pending.targets {
+		size.add(target.size)
 	}
-	lines := []string{header, "", titleStyle.Render(m.fit(prompt)), m.fit(summary)}
-	lines = append(lines, pending.lines[pending.offset:end]...)
+	end := min(len(pending.lines), pending.offset+page)
+	summary := humanBytes(size.Allocated) + " allocated · " + humanBytes(size.Private) + " private · not moved to the Trash"
+	if len(pending.lines) > page {
+		summary += fmt.Sprintf(" · lines %d–%d of %d", pending.offset+1, end, len(pending.lines))
+	}
 	warning := ""
 	if slices.ContainsFunc(pending.targets, func(target tuiRemovalTarget) bool { return target.vmStorage }) {
-		warning = "Removal can erase VM or container data."
+		warning = warnStyle.Bold(true).Render("Removal can erase VM or container data.")
 	}
-	lines = append(lines, m.fit(warning), m.fit("Type delete and press Enter · Esc cancel"), m.fit(pending.typed+"▌"))
-	return strings.Join(lines, "\n")
+	input := pending.typed + "▌"
+	if pending.typed == "delete" {
+		input = badStyle.Bold(true).Render(pending.typed) + "▌"
+	}
+	if !m.removalBoxed() {
+		lines := []string{accentStyle.Bold(true).Render("Disk Audit"), "", badStyle.Bold(true).Render(m.fit(prompt)), mutedStyle.Render(m.fit(summary))}
+		lines = append(lines, pending.lines[pending.offset:end]...)
+		lines = append(lines, m.fitStyled(warning), m.fit("Type delete and press Enter · Esc cancel"), m.fitStyled(input))
+		return strings.Join(lines, "\n")
+	}
+	body := []string{badStyle.Bold(true).Render(prompt), mutedStyle.Render(summary), ""}
+	body = append(body, pending.lines[pending.offset:end]...)
+	body = append(body, "")
+	if warning != "" {
+		body = append(body, warning)
+	}
+	body = append(body, "Type "+badStyle.Bold(true).Render("delete")+" and press Enter", input)
+	return m.overlay("Delete", body, keyHints("esc", "cancel", "↑↓", "scroll"), m.removalInner(), true)
 }

@@ -1,17 +1,17 @@
 # Bulk cleanup in the terminal
 
-Mark items in Browse, Files, Cleanup, and Find. Space toggles the current row. Press `d` to mark the selected row and open Pending Deletion. `a` adds eligible rows from the entire filtered table, including rows below the current page. Marks belong to the terminal session and survive navigation, filter changes, and rescans. A marked folder replaces any marks inside it. The status line reports skipped rows.
+Mark items in Browse, Files, Cleanup, and Find. Space toggles the current row. Press `d` to mark the selected row and open the Queue. `a` adds eligible rows from the entire filtered table, including rows below the current page. Marks belong to the terminal session and survive navigation, filter changes, and rescans. A marked folder replaces any marks inside it. The status line reports the queue's size and any skipped rows.
 
 For VM storage such as OrbStack's disk image, mark the item individually with Space or `d`. Bulk marking with `a` skips VM storage. The deletion preview warns that VM or container data can be lost.
 
 `[x]` marks an item you can unmark with Space. `[~]` marks an item included in a marked folder. Select that row to see which folder to unmark. `[ ]` indicates an unmarked row. The table reads these states from the same paths used by the removal queue.
 
-Press `9` to review Pending Deletion. The tab shows the total number of queued paths. The list shows each path and its saved allocation. Space unmarks the selected row. Press `/` to filter queued paths and Enter to keep the filter. Esc clears it.
+Press `5` to review the Queue. The tab shows the number of queued paths and, when the terminal is wide enough, their saved allocation. The title above the list shows the allocated and private totals, and the list shows each path and its saved allocation. Space unmarks the selected row. Press `/` to filter queued paths and Enter to keep the filter. Esc clears it.
 
-Press `d` in Pending Deletion to preview permanent deletion of every matching path, including matches below the current page. The preview shows the count and scrollable full paths. Type `delete` and press Enter to confirm. Items outside the filter stay queued.
+Press `d` in the Queue to preview permanent deletion of every matching path, including matches below the current page. The preview shows the count, the total size and scrollable full paths. Type `delete` and press Enter to confirm. Items outside the filter stay queued.
 
-Deletion runs in the background. You can keep browsing, filtering, and marking while it runs, and the key line shows `Deleting 2 of 5`. `r` and a second `d` preview wait until the batch finishes, and `q` stays disabled. Ctrl+C stops before the next item and can interrupt a permanent deletion in progress.
+Deletion runs in the background. You can keep browsing, filtering, and marking while it runs, and the key line shows `Deleting 2 of 5`. `r` and a second `d` preview wait until the batch finishes, and `q` stays disabled. A preview also waits for a running scan, because the new scan would bring deleted paths back. Ctrl+C stops before the next item and can interrupt a permanent deletion in progress.
 
-The views drop removed items immediately and keep failed items marked with their errors. Disk Audit doesn't scan again after a removal. It subtracts each removed item's saved size from its parent folders, its category, and the scan total, and reads the volume's free space again. The saved scan on disk is unchanged. Press `r` to scan and save fresh totals.
+The views drop removed items immediately and keep failed items marked with their errors. The status line reports how many items were deleted and their saved size. Disk Audit doesn't scan again after a removal. It subtracts each removed item's saved size from its parent folders, its category, and the scan total, and reads the volume's free space again. The saved scan on disk is unchanged. Press `r` to scan and save fresh totals.
 
 Verify the count after marking a folder, filtering queued paths, and processing a batch with a failure. Run the terminal on a disposable scan at narrow and wide widths and check the confirmation screen.

@@ -53,7 +53,7 @@ func TestTUIChartsTab(t *testing.T) {
 	m := newTUI(context.Background(), report.Root, "", history)
 	m.Update(tuiLoaded{report: &report})
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	load := press(m, '0', "0")
+	load := press(m, '7', "7")
 	if m.tab != chartsTab || load == nil {
 		t.Fatalf("0 opened %s and scheduled history %v", tuiTabs[m.tab], load != nil)
 	}
@@ -62,7 +62,7 @@ func TestTUIChartsTab(t *testing.T) {
 	for _, want := range []string{
 		"60% used", "4.00 GB free of 10.00 GB",
 		"Projects", "600.00 MB   60%",
-		"Folders in /example", "dev/", "Files and small folders", "100.00 MB   10%",
+		"Folders in ~", "dev/", "Files and small folders", "100.00 MB   10%",
 		"~/dev/disk.img",
 		// The nested build/cache candidate is covered by its parent.
 		"build", "450.00 MB     1",
@@ -90,7 +90,7 @@ func TestTUIChartsTab(t *testing.T) {
 	m.direct["/example"], m.direct["/example/dev"] = nil, nil
 	press(m, '2', "2")
 	press(m, tea.KeyEnter, "")
-	press(m, '0', "0")
+	press(m, '7', "7")
 	if m.textOffset != 0 || !strings.Contains(ansi.Strip(strings.Join(m.chartLines(), "\n")), "Folders in ~/dev") {
 		t.Fatalf("folder chart did not follow Browse to %s", m.path)
 	}
@@ -226,8 +226,7 @@ func TestTUIChartsTreemapIsExplorable(t *testing.T) {
 	// A click opens the deepest folder under the pointer. The treemap's
 	// first row sits below the screen header and the chart lines above it.
 	m.textLines()
-	navigation, _ := m.navigation()
-	y := len(m.screenHeader(navigation)) + m.chartMapLine - m.textOffset + 1
+	y := len(m.layout().header) + m.chartMapLine - m.textOffset + 1
 	cell, _ := m.chartMap.at(0, 1)
 	if cell.path != "/example/dev/app/src" {
 		t.Fatalf("cell under the first nested box is %q", cell.path)

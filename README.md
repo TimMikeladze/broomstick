@@ -2,7 +2,7 @@
 
 Find what takes up space on your Mac, compare scans, and preview cleanup from your terminal.
 
-![Disk Audit Overview showing free space and disk usage by category](docs/screenshots/overview.png)
+![Disk Audit Overview showing capacity, reclaimable space, categories and the selected category's largest paths](docs/screenshots/overview.png)
 
 ## Get started
 
@@ -15,28 +15,32 @@ go build -o disk-audit .
 ./disk-audit
 ```
 
-The first launch scans your Mac's writable Data volume and opens Overview. Later launches open the latest saved scan. Press `r` to scan again.
+The first launch scans your Mac's writable Data volume and shows its progress. Later launches open the latest saved scan. Press `r` to scan again; you can keep browsing while it runs.
 
 ## Browse your disk
 
+Overview shows how full the volume is, how much the cleanup candidates hold, what changed since the last scan, and allocation by category. Press Enter on a category to list its saved paths.
+
 | Key | Action |
 | --- | --- |
-| `2` | Browse folders. Press Enter to open a folder and Backspace to go back. |
+| `2` | Browse folders with each one's share of its parent. Enter opens a folder and Backspace goes back. |
+| `f` | Find saved paths by words from the path or category. |
 | `3` | See the largest files in the scan. |
-| `f` | Search saved paths. |
-| `5` | Compare with an earlier scan. Press `b` to choose a baseline. |
-| `8` | See skipped paths and access errors. |
-| `0` | See charts: volume use, a treemap you can open folders in with Enter or a click, categories, largest files, cleanup by action, category change, and free space across saved scans. |
+| `6` | Compare with an earlier scan. Press `b` to choose a baseline. |
+| `7` | See charts: volume use, a treemap you can open folders in with Enter or a click, categories, largest files, cleanup by action, category change, and free space across saved scans. |
+| `8` | See APFS volumes and snapshots, deleted files still held open, and the paths the scan couldn't read. |
+| `y` / `O` | Copy the selected path, or reveal it in Finder. |
+| `:` | Search every command by name. |
 
-Press `?` for all shortcuts or `q` to quit. Scans are saved in `~/Library/Application Support/disk-audit` and contain local paths.
+In a terminal 100 columns or wider, a pane on the right describes the selected row: its sizes, age, category, cleanup advice, mark state and largest subfolders. Press `?` for all shortcuts or `q` to quit. Scans are saved in `~/Library/Application Support/disk-audit` and contain local paths.
 
-If you see access errors for folders you need, grant your terminal Full Disk Access in **System Settings → Privacy & Security → Full Disk Access**. Reopen the terminal, launch Disk Audit, and press `r`.
+If you see access errors for folders you need, press `F` to open **System Settings → Privacy & Security → Full Disk Access** and allow your terminal. Reopen the terminal, launch Disk Audit, and press `r`.
 
 ## Review cleanup
 
-Press `4` for cleanup candidates last modified at least seven days ago. Press `o` there to include newer items. Press Space to mark items and `9` to review Pending Deletion, or press `d` on an item to queue it and open the list. Press `/` to filter the list. In Pending Deletion, press `d` to preview the matching items, then type `delete` and press Enter to remove them permanently. See the [bulk cleanup guide](docs/bulk-cleanup.md) for batch marking.
+Press `4` for cleanup candidates last modified at least seven days ago, with their cleanup action and age. Press `o` there to include newer items. Press Space to mark items and `5` to review the Queue, or press `d` on an item to queue it and open the list. The Queue tab shows the number of marked paths and their size. Press `/` to filter the list. In the Queue, press `d` to preview the matching items, then type `delete` and press Enter to remove them permanently. See the [bulk cleanup guide](docs/bulk-cleanup.md) for batch marking.
 
-![Pending Deletion showing marked paths, their sizes, and the preview shortcut](docs/screenshots/pending-deletion.png)
+![Queue showing marked paths, their sizes, and the deletion preview shortcut](docs/screenshots/queue.png)
 
 ## Command line
 

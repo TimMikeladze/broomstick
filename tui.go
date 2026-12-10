@@ -17,20 +17,23 @@ import (
 
 type tuiTab int
 
+// The first barTabs tabs appear in the tab bar in this order and open with
+// keys 1 to 8. Find has no slot of its own: it is a search mode of Browse.
 const (
 	overviewTab tuiTab = iota
 	browseTab
 	filesTab
 	cleanupTab
-	growthTab
-	apfsTab
-	findTab
-	coverageTab
 	markedTab
+	growthTab
 	chartsTab
+	diskTab
+	findTab
 )
 
-var tuiTabs = [...]string{"Overview", "Browse", "Files", "Cleanup", "Growth", "APFS", "Find", "Coverage", "Pending Deletion", "Charts"}
+const barTabs = 8
+
+var tuiTabs = [...]string{"Overview", "Browse", "Files", "Cleanup", "Queue", "Growth", "Charts", "Disk", "Find"}
 var tuiSorts = []string{"Private", "Allocated", "Logical"}
 
 type tuiRow struct {
@@ -39,6 +42,14 @@ type tuiRow struct {
 	dir        bool
 	change     int64
 }
+
+type statusKind uint8
+
+const (
+	statusInfo statusKind = iota
+	statusGood
+	statusBad
+)
 
 type tuiModel struct {
 	ctx                                       context.Context
@@ -55,7 +66,13 @@ type tuiModel struct {
 	filtering                                 bool
 	rows                                      []tuiRow
 	loading, status                           string
+	statusKind                                statusKind
+	statusAt                                  time.Time
 	scanCount                                 *atomic.Int64
+	scanPath                                  *atomic.Pointer[string]
+	scanning                                  bool
+	scanStarted                               time.Time
+	scanBaseline                              int64
 	marked                                    map[string]tuiRemovalTarget
 	pendingRemoval                            *tuiRemoval
 	cancelRemoval                             context.CancelFunc
@@ -65,6 +82,7 @@ type tuiModel struct {
 	freeAfterRemoval                          *int64
 	delta                                     *scanDelta
 	diagnostics                               *doctorReport
+	diskLoading, historyLoading               bool
 	growthLoaded                              bool
 	baselines                                 []tuiBaseline
 	baselinePath                              string
@@ -72,6 +90,10 @@ type tuiModel struct {
 	baselineCursor, baselineOffset            int
 	help                                      bool
 	helpOffset, textOffset                    int
+	palette                                   *tuiPalette
+	// browseTotal is the allocation of the folder open in Browse, the
+	// denominator of the share column.
+	browseTotal int64
 	// Charts treemap: the selected top-level box, the drawn grid and the
 	// chart lines where the grid and its size list start.
 	chartSel, chartMapLine, chartLegendLine int
@@ -104,6 +126,7 @@ type tuiGrowth struct {
 	err    error
 }
 type tuiHistoryLoaded struct {
+	current   *scanReport
 	baselines []tuiBaseline
 	growth    tuiGrowth
 }
@@ -112,7 +135,8 @@ type tuiTick time.Time
 func newTUI(ctx context.Context, root, from, history string) *tuiModel {
 	return &tuiModel{
 		ctx: ctx, root: root, from: from, history: history, width: 88, height: 25,
-		path: root, tab: overviewTab, loading: "Loading scan", scanCount: &atomic.Int64{},
+		path: root, tab: overviewTab, loading: "Opening the latest saved scan", days: 7,
+		scanCount: &atomic.Int64{}, scanPath: &atomic.Pointer[string]{},
 	}
 }
 
@@ -149,8 +173,8 @@ func interactive(out io.Writer) bool {
 }
 
 func (m *tuiModel) Init() tea.Cmd {
-	ctx, root, from, history, count := m.ctx, m.root, m.from, m.history, m.scanCount
-	return tea.Batch(tickTUI(), func() tea.Msg {
+	root, from, history := m.root, m.from, m.history
+	start := func() tea.Msg {
 		if from != "" {
 			report, err := loadScan(from)
 			return tuiLoaded{report: report, err: err}
@@ -158,17 +182,30 @@ func (m *tuiModel) Init() tea.Cmd {
 		if previous := latestScan(history, root); previous != nil {
 			return tuiLoaded{report: previous}
 		}
-		return refreshReport(ctx, history, tuiScanOptions(root, count))
-	})
+		return tuiFirstScan{}
+	}
+	return tea.Batch(tickTUI(time.Second), tea.RequestBackgroundColor, start)
 }
 
-func tickTUI() tea.Cmd {
-	return tea.Tick(400*time.Millisecond, func(t time.Time) tea.Msg { return tuiTick(t) })
+// tuiFirstScan starts the first scan when no saved scan matches the root.
+type tuiFirstScan struct{}
+
+// The tick redraws the spinner and scan figures. It runs fast while work is
+// in progress and slowly otherwise, which also ages out toasts.
+func tickTUI(d time.Duration) tea.Cmd {
+	return tea.Tick(d, func(t time.Time) tea.Msg { return tuiTick(t) })
 }
 
-func tuiScanOptions(root string, count *atomic.Int64) scanOptions {
+func (m *tuiModel) busy() bool {
+	return m.scanning || m.loading != "" || m.removalDone != nil || m.historyLoading || m.diskLoading
+}
+
+func tuiScanOptions(root string, count *atomic.Int64, current *atomic.Pointer[string]) scanOptions {
 	return scanOptions{Root: root, Depth: 7, Top: 50, MinBytes: 32_000_000,
-		Progress: func(entries int64, _ string) { count.Store(entries) }}
+		Progress: func(entries int64, path string) {
+			count.Store(entries)
+			current.Store(&path)
+		}}
 }
 
 func refreshReport(ctx context.Context, history string, opts scanOptions) tuiLoaded {
@@ -193,14 +230,22 @@ func refreshReport(ctx context.Context, history string, opts scanOptions) tuiLoa
 	return tuiLoaded{report: report, err: saveScan(path, report)}
 }
 
+// refreshScan scans in the background. With a report loaded, every view
+// keeps working until the new report replaces it.
 func (m *tuiModel) refreshScan() tea.Cmd {
-	m.loading, m.scanCount = "Scanning", &atomic.Int64{}
-	m.diagnostics = nil
-	ctx, history, opts := m.ctx, m.history, tuiScanOptions(m.root, m.scanCount)
+	m.scanning, m.scanStarted = true, time.Now()
+	m.scanCount, m.scanPath = &atomic.Int64{}, &atomic.Pointer[string]{}
+	m.scanBaseline = 0
+	ctx, history, opts := m.ctx, m.history, tuiScanOptions(m.root, m.scanCount, m.scanPath)
 	if m.report != nil {
 		opts.Depth = m.report.Depth
+		m.scanBaseline = m.report.Entries
 	}
 	return func() tea.Msg { return refreshReport(ctx, history, opts) }
+}
+
+func (m *tuiModel) setStatus(kind statusKind, text string) {
+	m.status, m.statusKind, m.statusAt = text, kind, time.Now()
 }
 
 func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -213,8 +258,20 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.pendingRemoval != nil {
 			m.layoutRemoval()
 		}
+	case tea.BackgroundColorMsg:
+		applyTheme(msg.IsDark())
 	case tuiTick:
-		return m, tickTUI()
+		// Toasts last six seconds once the screen is idle.
+		if m.status != "" && !m.statusAt.IsZero() && time.Since(m.statusAt) > 6*time.Second {
+			m.status = ""
+		}
+		if m.busy() {
+			return m, tickTUI(100 * time.Millisecond)
+		}
+		return m, tickTUI(time.Second)
+	case tuiFirstScan:
+		m.loading = ""
+		return m, m.refreshScan()
 	case tea.KeyPressMsg:
 		return m, m.key(msg)
 	case tea.MouseClickMsg:
@@ -222,35 +279,15 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseWheelMsg:
 		m.chartWheel(tea.Mouse(msg))
 	case tea.PasteMsg:
-		if m.filtering {
+		switch {
+		case m.palette != nil:
+			m.palette.query += strings.TrimSpace(msg.Content)
+			m.palette.cursor = 0
+		case m.filtering:
 			m.setFilter(m.filter + strings.TrimSpace(msg.Content))
 		}
 	case tuiLoaded:
-		m.loading, m.status = "", ""
-		if msg.err != nil {
-			m.status = msg.err.Error()
-		}
-		if msg.report != nil {
-			m.report, m.root, m.path = msg.report, msg.report.Root, msg.report.Root
-			m.problems = slices.Clone(msg.report.Problems)
-			m.index, m.direct = make(map[string][]item), make(map[string][]item)
-			for _, d := range msg.report.Dirs {
-				parent := filepath.Dir(d.Path)
-				m.index[parent] = append(m.index[parent], d)
-			}
-			m.delta, m.growthLoaded, m.baselines, m.baselinePath = nil, false, nil, ""
-			m.removed, m.freeAfterRemoval = nil, nil
-			m.cursor, m.offset, m.textOffset = 0, 0, 0
-			m.rebuild()
-			ctx, report := m.ctx, msg.report
-			return m, tea.Batch(m.loadTab(), func() tea.Msg {
-				files, err := immediateFiles(ctx, report.Root, report.Home)
-				if err != nil {
-					return nil
-				}
-				return tuiRootFiles{report, files}
-			})
-		}
+		return m, m.applyLoaded(msg)
 	case tuiRootFiles:
 		if m.report != nil && m.report.Root == msg.report.Root && m.report.Started.Equal(msg.report.Started) && m.direct != nil {
 			m.direct[msg.report.Root] = msg.files
@@ -263,7 +300,7 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tuiFolder:
 		m.loading = ""
 		if msg.err != nil {
-			m.status = msg.err.Error()
+			m.setStatus(statusBad, msg.err.Error())
 			break
 		}
 		if msg.dirs != nil {
@@ -280,23 +317,84 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.showFolder(msg.path, msg.reveal)
 		}
 	case tuiDoctor:
-		m.loading = ""
+		m.diskLoading = false
 		m.diagnostics = msg.report
 		if msg.err != nil {
-			m.status = msg.err.Error()
+			m.setStatus(statusBad, msg.err.Error())
 		}
-		m.clampScroll()
+		m.clamp()
 	case tuiHistoryLoaded:
+		if msg.current != nil && (m.report == nil || !msg.current.Started.Equal(m.report.Started)) {
+			break
+		}
+		m.historyLoading = false
 		m.baselines, m.growthLoaded = msg.baselines, msg.growth.err == nil
 		m.applyGrowth(msg.growth)
 	case tuiGrowth:
+		m.loading = ""
 		m.applyGrowth(msg)
 	case tuiMarked:
 		m.applyMarks(msg)
 	case tuiRemoved:
 		m.applyRemovals(msg)
+	case tuiActionDone:
+		m.applyAction(msg)
+		if msg.fallback != "" {
+			return m, tea.SetClipboard(msg.fallback)
+		}
 	}
 	return m, nil
+}
+
+// applyLoaded installs a new report. After a rescan the open view, folder and
+// selected row stay put when the new report still has them.
+func (m *tuiModel) applyLoaded(msg tuiLoaded) tea.Cmd {
+	m.loading, m.scanning = "", false
+	if msg.err != nil {
+		m.setStatus(statusBad, msg.err.Error())
+	}
+	if msg.report == nil {
+		return nil
+	}
+	rescan := m.report != nil && m.report.Root == msg.report.Root
+	keepPath, keepRow := m.path, ""
+	if row, ok := m.selected(); ok {
+		keepRow = row.item.Path
+	}
+	m.report, m.root, m.path = msg.report, msg.report.Root, msg.report.Root
+	m.problems = slices.Clone(msg.report.Problems)
+	m.index, m.direct = make(map[string][]item), make(map[string][]item)
+	for _, d := range msg.report.Dirs {
+		parent := filepath.Dir(d.Path)
+		m.index[parent] = append(m.index[parent], d)
+	}
+	m.delta, m.growthLoaded, m.baselines, m.baselinePath = nil, false, nil, ""
+	m.removed, m.freeAfterRemoval = nil, nil
+	m.cursor, m.offset, m.textOffset = 0, 0, 0
+	if rescan && msg.err == nil {
+		m.setStatus(statusGood, "Scan saved · "+humanBytes(msg.report.Total.Allocated)+" in "+thousands(msg.report.Entries)+" entries")
+	}
+	var reopen tea.Cmd
+	if rescan && keepPath != m.root && m.index[filepath.Dir(keepPath)] != nil &&
+		slices.ContainsFunc(m.index[filepath.Dir(keepPath)], func(d item) bool { return d.Path == keepPath }) {
+		m.path = keepPath
+		if m.tab == browseTab {
+			reopen = m.openFolder(keepPath, keepRow)
+		}
+	}
+	if rescan {
+		m.diagnostics = nil
+	}
+	m.rebuild()
+	m.reveal(keepRow)
+	ctx, report := m.ctx, msg.report
+	return tea.Batch(m.loadTab(), m.loadHistory(), reopen, func() tea.Msg {
+		files, err := immediateFiles(ctx, report.Root, report.Home)
+		if err != nil {
+			return nil
+		}
+		return tuiRootFiles{report, files}
+	})
 }
 
 func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
@@ -307,13 +405,16 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 	if key == "ctrl+c" {
 		if m.cancelRemoval != nil {
 			m.cancelRemoval()
-			m.status = "Stopping deletion"
+			m.setStatus(statusInfo, "Stopping deletion")
 			return nil
 		}
 		return tea.Quit
 	}
 	if m.pendingRemoval != nil {
 		return m.removalKey(msg)
+	}
+	if m.palette != nil {
+		return m.paletteKey(msg)
 	}
 	if m.help {
 		switch key {
@@ -334,8 +435,11 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	if m.filtering {
 		switch key {
-		case "enter":
+		case "enter", "down", "up":
 			m.filtering = false
+			if key != "enter" {
+				return m.key(msg)
+			}
 		case "esc":
 			m.filtering = false
 			m.setFilter("")
@@ -352,20 +456,21 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 	if key == "q" && m.cancelRemoval == nil {
 		return tea.Quit
 	}
-	if key == "?" {
+	switch key {
+	case "?":
 		m.help, m.helpOffset = true, 0
+		return nil
+	case ":", "ctrl+k":
+		m.palette = &tuiPalette{}
 		return nil
 	}
 	if m.loading != "" {
 		return nil
 	}
-	m.status = ""
 	if m.tab == chartsTab {
 		if cmd, ok := m.chartKey(key); ok {
 			return cmd
 		}
-	}
-	if m.tab == apfsTab || m.tab == chartsTab {
 		if moveCursor(key, &m.textOffset, len(m.textLines())-m.bodyHeight()+1, m.bodyHeight()) {
 			m.clampScroll()
 			return nil
@@ -374,22 +479,24 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.clamp()
 		return nil
 	}
+	m.status = ""
 	switch key {
 	case "tab", "shift+tab":
-		step := 1
+		step, current := 1, int(m.tab)
 		if key == "shift+tab" {
 			step = -1
 		}
-		return m.openTab(tuiTab((int(m.tab) + step + len(tuiTabs)) % len(tuiTabs)))
-	case "1", "2", "3", "4", "5", "6":
+		if m.tab == findTab {
+			current = int(browseTab)
+		}
+		return m.openTab(tuiTab((current + step + barTabs) % barTabs))
+	case "1", "2", "3", "4", "5", "6", "7", "8":
 		return m.openTab(tuiTab(key[0] - '1'))
-	case "i", "8":
-		return m.openTab(coverageTab)
-	case "9":
-		return m.openTab(markedTab)
-	case "0", "c":
+	case "c":
 		return m.openTab(chartsTab)
-	case "f", "7":
+	case "i":
+		return m.openTab(diskTab)
+	case "f":
 		if m.report != nil {
 			m.openTab(findTab)
 			m.filtering = true
@@ -399,8 +506,12 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 			m.openBaselinePicker()
 		}
 	case "r":
-		if m.cancelRemoval != nil {
-			m.status = "Deletion in progress · Ctrl+C stops"
+		switch {
+		case m.cancelRemoval != nil:
+			m.setStatus(statusInfo, "Deletion in progress · Ctrl+C stops")
+			return nil
+		case m.scanning:
+			m.setStatus(statusInfo, "A scan is already running")
 			return nil
 		}
 		return m.refreshScan()
@@ -410,19 +521,31 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 			m.sort = (m.sort + 1) % len(tuiSorts)
 			m.rebuild()
 			m.reveal(row.item.Path)
+			m.setStatus(statusInfo, "Sorted by "+strings.ToLower(tuiSorts[m.sort])+" size")
 		}
 	case "/":
-		m.filtering = m.tab >= browseTab && m.tab <= growthTab || m.tab == findTab || m.tab == coverageTab || m.tab == markedTab
+		switch m.tab {
+		case browseTab, filesTab, cleanupTab, markedTab, growthTab, findTab, diskTab:
+			m.filtering = true
+		}
 	case "esc":
 		m.findCategory = ""
 		m.setFilter("")
 	case "o":
 		if m.tab == cleanupTab || m.tab == chartsTab {
+			row, _ := m.selected()
 			m.days = 7 - m.days
 			m.rebuild()
+			m.reveal(row.item.Path)
 		}
+	case "y":
+		return m.copySelected()
+	case "O":
+		return m.revealSelected()
+	case "F":
+		return m.openFullDiskAccess()
 	case "backspace":
-		if m.tab == browseTab && m.path != m.root {
+		if (m.tab == browseTab || m.tab == findTab) && m.path != m.root {
 			return m.openFolder(filepath.Dir(m.path), m.path)
 		}
 	case "enter", "p":
@@ -436,16 +559,22 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 			if row.dir && (m.tab == browseTab || m.tab == findTab) && key != "p" {
 				return m.openFolder(row.item.Path, "")
 			}
-			if m.tab == findTab || key == "p" && (m.tab == filesTab || m.tab == cleanupTab) {
+			if m.tab == growthTab && key == "enter" {
+				return m.openFolder(row.item.Path, "")
+			}
+			if m.tab == findTab || key == "p" && (m.tab == filesTab || m.tab == cleanupTab || m.tab == markedTab) {
 				return m.openFolder(filepath.Dir(row.item.Path), row.item.Path)
 			}
 		}
 	case "d":
-		if m.tab == markedTab && m.cancelRemoval != nil {
-			m.status = "Deletion in progress · Ctrl+C stops"
-		} else if m.tab == markedTab {
+		switch {
+		case m.tab == markedTab && m.cancelRemoval != nil:
+			m.setStatus(statusInfo, "Deletion in progress · Ctrl+C stops")
+		case m.tab == markedTab && m.scanning:
+			m.setStatus(statusInfo, "Wait for the scan to finish, then preview deletion")
+		case m.tab == markedTab:
 			m.confirmDeletion()
-		} else if m.canMark() {
+		case m.canMark():
 			return m.markSelected(markAndReview)
 		}
 	case " ", "space":
@@ -461,6 +590,7 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 
 func (m *tuiModel) openTab(tab tuiTab) tea.Cmd {
 	m.tab, m.cursor, m.offset, m.filter, m.findCategory, m.textOffset = tab, 0, 0, "", "", 0
+	m.filtering = false
 	m.rebuild()
 	m.clampScroll()
 	return m.loadTab()
@@ -472,19 +602,34 @@ func (m *tuiModel) setFilter(value string) {
 	m.rebuild()
 }
 
+// loadTab starts the reads a view needs. Neither blocks the keyboard: the
+// view shows its own progress until the result arrives.
 func (m *tuiModel) loadTab() tea.Cmd {
 	tab := m.tab
-	if tab == apfsTab && m.diagnostics == nil {
-		m.loading = "Reading APFS diagnostics"
+	if tab == diskTab && m.diagnostics == nil && !m.diskLoading {
+		m.diskLoading = true
 		ctx, root := m.ctx, m.root
 		return func() tea.Msg { report, err := doctor(ctx, root); return tuiDoctor{report, err} }
 	}
 	if (tab == growthTab || tab == chartsTab) && !m.growthLoaded && m.report != nil {
-		m.loading = "Reading scan history"
-		ctx, history, report := m.ctx, m.history, m.report
-		return func() tea.Msg { return loadTUIHistory(ctx, history, report) }
+		return m.loadHistory()
 	}
 	return nil
+}
+
+// loadHistory reads compatible saved scans for Growth, Charts and the
+// Overview change line. A result for a replaced report is dropped.
+func (m *tuiModel) loadHistory() tea.Cmd {
+	if m.report == nil || m.growthLoaded {
+		return nil
+	}
+	m.historyLoading = true
+	ctx, history, report := m.ctx, m.history, m.report
+	return func() tea.Msg {
+		loaded := loadTUIHistory(ctx, history, report)
+		loaded.current = report
+		return loaded
+	}
 }
 
 func (m *tuiModel) openFolder(path, reveal string) tea.Cmd {
@@ -513,6 +658,7 @@ func (m *tuiModel) openFolder(path, reveal string) tea.Cmd {
 
 func (m *tuiModel) showFolder(path, reveal string) {
 	m.path, m.tab, m.cursor, m.offset, m.filter, m.findCategory = path, browseTab, 0, 0, "", ""
+	m.filtering = false
 	m.rebuild()
 	m.reveal(reveal)
 }
@@ -554,7 +700,7 @@ func immediateFiles(ctx context.Context, path, home string) ([]item, error) {
 		if e.kind != kindFile || e.errno != 0 {
 			continue
 		}
-		file := item{Path: childPath(path, e.name), Size: e.size, Modified: e.modified}
+		file := item{Path: childPath(path, e.name), Size: e.size, Modified: e.modified, Category: category}
 		if fileAction(e.name, fileRule(e.name, category)) == "vm-storage" {
 			file.Action = "vm-storage"
 		}
@@ -568,6 +714,22 @@ func (m *tuiModel) selected() (tuiRow, bool) {
 		return tuiRow{}, false
 	}
 	return m.rows[m.cursor], true
+}
+
+// folderSize is a folder's saved allocation, or the scan total at the root.
+func (m *tuiModel) folderSize(path string) int64 {
+	if m.report == nil {
+		return 0
+	}
+	if path == m.root {
+		return m.report.Total.Allocated
+	}
+	for _, d := range m.index[filepath.Dir(path)] {
+		if d.Path == path {
+			return d.Size.Allocated
+		}
+	}
+	return 0
 }
 
 func (m *tuiModel) rebuild() {
@@ -595,6 +757,7 @@ func (m *tuiModel) rebuild() {
 	}
 	switch m.tab {
 	case browseTab:
+		m.browseTotal = m.folderSize(m.path)
 		for _, d := range m.index[m.path] {
 			appendItem(d, filepath.Base(d.Path)+"/", true)
 		}
@@ -617,8 +780,8 @@ func (m *tuiModel) rebuild() {
 		if m.delta != nil {
 			for _, c := range m.delta.Dirs {
 				if query == "" || strings.Contains(strings.ToLower(c.Name), query) {
-					m.rows = append(m.rows, tuiRow{name: shortPath(c.Name, m.report.Home),
-						item: item{Path: c.Name, Incomplete: c.Incomplete}, change: c.Change,
+					m.rows = append(m.rows, tuiRow{name: shortPath(c.Name, m.report.Home), dir: true,
+						item: item{Path: c.Name, Incomplete: c.Incomplete, Size: bytesUsed{Allocated: c.After}}, change: c.Change,
 						note: humanBytes(c.Before) + " → " + humanBytes(c.After) + " allocated"})
 				}
 			}
@@ -626,7 +789,7 @@ func (m *tuiModel) rebuild() {
 	case overviewTab:
 		for category, size := range m.report.Categories {
 			if size.Allocated > 0 {
-				m.rows = append(m.rows, tuiRow{name: category, item: item{Size: size}})
+				m.rows = append(m.rows, tuiRow{name: category, item: item{Size: size, Category: category}})
 			}
 		}
 	case findTab:
@@ -644,12 +807,12 @@ func (m *tuiModel) rebuild() {
 				}
 			}
 		}
-	case coverageTab:
+	case diskTab:
 		for _, p := range m.report.Problems {
 			kind := issueLabel(p.Kind)
 			if query == "" || strings.Contains(strings.ToLower(p.Path+" "+kind+" "+p.Error), query) {
 				m.rows = append(m.rows, tuiRow{name: shortPath(p.Path, m.report.Home), note: p.Error,
-					item: item{Path: p.Path, Category: kind}})
+					item: item{Path: p.Path, Category: kind, Action: p.Kind}})
 			}
 		}
 	case markedTab:
@@ -694,13 +857,13 @@ func moveCursor(key string, cursor *int, count, page int) bool {
 		*cursor--
 	case "down", "j":
 		*cursor++
-	case "pgup":
+	case "pgup", "ctrl+u":
 		*cursor -= page
-	case "pgdown":
+	case "pgdown", "ctrl+d":
 		*cursor += page
-	case "home":
+	case "home", "g":
 		*cursor = 0
-	case "end":
+	case "end", "G":
 		*cursor = count - 1
 	default:
 		return false
@@ -722,6 +885,9 @@ func (m *tuiModel) clamp() {
 
 func shortPath(path, home string) string {
 	path = alias(path)
+	if home != "" && path == alias(home) {
+		return "~"
+	}
 	if home != "" {
 		if tail, ok := relativeWithin(home, path); ok {
 			return "~/" + tail

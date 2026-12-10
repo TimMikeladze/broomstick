@@ -20,10 +20,11 @@ the same engine the CLI uses.
 Open the latest saved scan in Overview and scan in the background when a
 baseline is absent. Browse shows directory allocation and private bytes.
 Going deeper than the saved report depth runs a scoped scan. Find uses saved
-paths. Growth picks a compatible baseline from local history, and Coverage
-shows the issue counts and path samples recorded in the scan.
-Pending Deletion previews all queued paths that match the current filter.
-Deletion checks each confirmed item's identity. See [Terminal workflows](terminal-workflows.md).
+paths. Growth picks a compatible baseline from local history, and Disk
+shows APFS accounting with the issue counts and path samples recorded in the
+scan. The Queue previews all queued paths that match the current filter.
+Deletion checks each confirmed item's identity. See [Terminal workflows](terminal-workflows.md)
+and the [terminal redesign](tui-redesign.md).
 
 ## Fast deletion
 

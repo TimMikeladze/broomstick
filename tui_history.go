@@ -87,14 +87,15 @@ func loadTUIHistory(ctx context.Context, dir string, current *scanReport) tuiHis
 }
 
 func (m *tuiModel) applyGrowth(msg tuiGrowth) {
-	m.loading = ""
 	if msg.err != nil {
-		m.status = msg.err.Error()
+		m.setStatus(statusBad, msg.err.Error())
 		return
 	}
 	m.delta, m.baselinePath = msg.report, msg.path
-	m.cursor, m.offset = 0, 0
-	m.rebuild()
+	if m.tab == growthTab {
+		m.cursor, m.offset = 0, 0
+		m.rebuild()
+	}
 }
 
 func (m *tuiModel) openBaselinePicker() {

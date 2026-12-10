@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 
 	tea "charm.land/bubbletea/v2"
@@ -18,6 +20,8 @@ type tuiRemovalTarget struct {
 	info      os.FileInfo
 	size      bytesUsed
 	category  string
+	action    string
+	modified  int64
 	vmStorage bool
 	failure   string
 }
@@ -73,7 +77,7 @@ func removalTarget(it item, home string, explicit bool) (tuiRemovalTarget, error
 	}
 	path, info, err := deletionTarget(it.Path, home)
 	return tuiRemovalTarget{path: path, info: info, size: it.Size, category: it.Category,
-		vmStorage: it.Action == "vm-storage"}, err
+		action: it.Action, modified: it.Modified, vmStorage: it.Action == "vm-storage"}, err
 }
 
 func coveringPath[V any](paths map[string]V, path string) string {
@@ -105,12 +109,12 @@ func (m *tuiModel) markSelected(mode tuiMarkMode) tea.Cmd {
 		m.reviewMarked(markedPath)
 	case markedPath == path:
 		delete(m.marked, path)
-		m.status = fmt.Sprintf("%d marked", len(m.marked))
+		m.setStatus(statusInfo, fmt.Sprintf("Unmarked · %d marked", len(m.marked)))
 		if m.tab == markedTab {
 			m.rebuild()
 		}
 	default:
-		m.status = "Marked folder · " + shortPath(markedPath, m.report.Home)
+		m.setStatus(statusInfo, "Marked folder · "+shortPath(markedPath, m.report.Home))
 	}
 	return nil
 }
@@ -124,7 +128,7 @@ func (m *tuiModel) markRows(rows []tuiRow, mode tuiMarkMode) tea.Cmd {
 	}
 	if len(items) == 0 {
 		if len(rows) != 0 {
-			m.status = "Already marked or included in a marked folder"
+			m.setStatus(statusInfo, "Already marked or included in a marked folder")
 		}
 		return nil
 	}
@@ -163,13 +167,15 @@ func (m *tuiModel) applyMarks(msg tuiMarked) {
 			delete(m.marked, path)
 		}
 	}
-	m.status = fmt.Sprintf("%d marked", len(m.marked))
+	count, size := m.queueTotals()
+	status, kind := fmt.Sprintf("%d marked · %s queued", count, humanBytes(size.Allocated)), statusGood
 	if msg.skipped > 0 {
-		m.status += fmt.Sprintf(" · %d skipped", msg.skipped)
+		status += fmt.Sprintf(" · %d skipped", msg.skipped)
 		if len(msg.targets) == 0 {
-			m.status += " · " + msg.first.Error()
+			status, kind = status+" · "+msg.first.Error(), statusBad
 		}
 	}
+	m.setStatus(kind, status)
 	if msg.review && len(msg.targets) != 0 {
 		m.reviewMarked(msg.targets[0].path)
 	}
@@ -189,10 +195,17 @@ func (m *tuiModel) markedRows(terms []string) []tuiRow {
 		}
 		target := m.marked[path]
 		rows = append(rows, tuiRow{
-			item: item{Path: path, Size: target.size},
-			name: name, note: target.failure,
+			item: item{Path: path, Size: target.size, Category: target.category, Action: target.action, Modified: target.modified},
+			name: name, note: target.failure, dir: target.info != nil && target.info.IsDir(),
 		})
 	}
+	// Largest first, so the items worth checking twice lead the list.
+	slices.SortStableFunc(rows, func(a, b tuiRow) int {
+		if a.item.Size.Allocated != b.item.Size.Allocated {
+			return cmp.Compare(b.item.Size.Allocated, a.item.Size.Allocated)
+		}
+		return strings.Compare(a.name, b.name)
+	})
 	return rows
 }
 
@@ -280,6 +293,7 @@ func (m *tuiModel) applyRemovals(msg tuiRemoved) {
 		m.removed = make(map[string]struct{})
 	}
 	var succeeded, failed int
+	var freed int64
 	var removed []tuiRemovalTarget
 	for _, entry := range msg.results {
 		path := entry.target.path
@@ -291,6 +305,7 @@ func (m *tuiModel) applyRemovals(msg tuiRemoved) {
 			}
 		} else {
 			succeeded++
+			freed += entry.target.size.Allocated
 			m.removed[path] = struct{}{}
 			removed = append(removed, entry.target)
 		}
@@ -305,13 +320,14 @@ func (m *tuiModel) applyRemovals(msg tuiRemoved) {
 		m.freeAfterRemoval = msg.available
 	}
 	m.rebuild()
-	m.status = fmt.Sprintf("Deleted %d", succeeded)
+	status, kind := fmt.Sprintf("Deleted %d · %s", succeeded, humanBytes(freed)), statusGood
 	if failed != 0 {
-		m.status += fmt.Sprintf(" · %d failed", failed)
+		status, kind = status+fmt.Sprintf(" · %d failed", failed), statusBad
 	}
 	if msg.stopped {
-		m.status += " · stopped"
+		status += " · stopped"
 	}
+	m.setStatus(kind, status)
 }
 
 func (m *tuiModel) subtractRemoved(removed []tuiRemovalTarget) {

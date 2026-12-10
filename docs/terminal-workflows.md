@@ -1,19 +1,35 @@
 # Terminal workflows
 
-Disk Audit opens on an overview of the current scan. Show volume free space separately from the allocation measured under the scan root. Rank categories by measured allocation and show each category's share. Enter on a category opens matching saved paths. Coverage shows issue counts and recorded path samples, including mount boundaries.
+Disk Audit opens on an overview of the current scan. Show volume free space separately from the allocation measured under the scan root. Summarize the reclaimable private bytes in cleanup candidates, the queue, the change since the newest compatible scan, and unreadable paths with the key that opens Full Disk Access. Rank categories by measured allocation and show each category's share. Enter on a category opens matching saved paths.
 
-Number terminal tabs from left to right. Overview opens first, and Browse is available in one keystroke.
+Number the eight tabs from left to right in the order of a cleanup session: Overview, Browse, Files, Cleanup, Queue, Growth, Charts and Disk. At 80 columns every label fits; narrower terminals show the active label and the other digits. Find is a search mode of Browse and takes the Browse slot while it is open.
 
 Enter opens the selected folder in Browse and Backspace returns to its parent. Use Tab or Shift+Tab to switch views. Left and Right are ignored.
 
-1. Use `1` for Overview, `7` or `f` for Find, `8` or `i` for Coverage, and `?` for key help. Find matches path and category words across saved directories and ranked files. Deduplicate paths and open a directory or reveal a file in its parent. Keep `/` as a filter for the current table. Use category bars and narrow layouts that keep filenames visible.
-2. In Growth, pick the newest compatible earlier scan by scan time. Add a baseline picker on `b` and keep the active comparison while the picker is open. Reuse the CLI's compatibility rules. Load reports one at a time and keep only the newest compatible report plus the filenames and summaries for the picker.
+1. Use `1` to `8` for the tabs, `f` for Find, `c` for Charts, `i` for Disk, `:` or Ctrl+K for the command palette, and `?` for key help. Find matches path and category words across saved directories and ranked files. Deduplicate paths and open a directory or reveal a file in its parent. Keep `/` as a filter for the current table. Use category bars and narrow layouts that keep filenames visible.
+2. In Growth, pick the newest compatible earlier scan by scan time. Add a baseline picker on `b` and keep the active comparison while the picker is open. Reuse the CLI's compatibility rules. Load reports one at a time and keep only the newest compatible report plus the filenames and summaries for the picker. History loads in the background after a report opens, so Overview can show the change without blocking keys.
 3. Update the usage guide and verify the workflow on a fixture in both compact and wide terminals. Cover saved scans missing ranked data, duplicate Find results, incompatible or corrupt history, returning to the selected path, and resize behavior.
 
-Find uses saved paths, so it can miss files outside the rankings and directories below the report depth. Going to a folder reads the live filesystem. Permanent deletion in the terminal starts in Pending Deletion and requires confirmation. See [Bulk cleanup](bulk-cleanup.md) for marking and filtering.
+Find uses saved paths, so it can miss files outside the rankings and directories below the report depth. Going to a folder reads the live filesystem. Permanent deletion in the terminal starts in the Queue and requires confirmation. See [Bulk cleanup](bulk-cleanup.md) for marking and filtering.
+
+## Scanning
+
+`r` scans in the background. With a report loaded, every view keeps working and the title bar shows progress against the previous scan's entry count. The first scan fills the screen with the entry count, rate, elapsed time and the folder being read. When the scan finishes, the open tab, folder and selected row stay put if the new report still has them.
+
+## Inspector
+
+At 100 columns and wider, the right third of the screen describes the selected row: full path, private, allocated and logical bytes, share of the open folder, modification date and age, category, cleanup action and advice, queue state, partial-coverage reason, and the largest saved subfolders. Overview rows list the largest saved paths in the category. Disk rows explain the error and how to fix access errors. Narrower terminals show the path and one detail line above the key bar.
+
+## Disk
+
+`8` or `i` opens Disk. The top lists the APFS container, each volume's allocation and snapshot count, and deleted files that are still held open, read in the background with `diskutil` and `lsof`. Below them, the table lists the scan issues recorded in the report. `F` opens the Full Disk Access pane in System Settings.
+
+## Item actions
+
+`y` copies the selected path with `pbcopy`, falling back to the terminal clipboard (OSC 52). `O` reveals it in Finder with `open -R`. Both work on table rows and on the selected treemap box.
 
 ## Charts
 
-`0` or `c` opens Charts, a scrollable page of bar charts drawn from the current scan. It shows volume use, a treemap of the folder open in Browse, categories by allocation, the largest files, cleanup candidates grouped by action in private bytes, category change since the Growth baseline, and free space and scanned allocation across compatible saved scans. The treemap draws each subfolder as a box whose area follows its allocation, with that folder's own subfolders nested inside when the box has room. A folder that is at least 90% one subfolder shows as one box, such as `Users/tim/`. Folders under 1% fold into "Other", and nested boxes smaller than 16 cells fold into "Rest". Folder sizes include their children, so the treemap adds a box for files and folders below the scan's size floor. Paths deleted from Pending Deletion drop out of the charts the same way they drop out of the tables.
+`7` or `c` opens Charts, a scrollable page of bar charts drawn from the current scan. It shows volume use, a treemap of the folder open in Browse, categories by allocation, the largest files, cleanup candidates grouped by action in private bytes, category change since the Growth baseline, and free space and scanned allocation across compatible saved scans. The treemap draws each subfolder as a box whose area follows its allocation, with that folder's own subfolders nested inside when the box has room. A folder that is at least 90% one subfolder shows as one box, such as `Users/tim/`. Folders under 1% fold into "Other", and nested boxes smaller than 16 cells fold into "Rest". Folder sizes include their children, so the treemap adds a box for files and folders below the scan's size floor. Paths deleted from the Queue drop out of the charts the same way they drop out of the tables.
 
 The treemap is the Charts cursor. ↑↓ select a box and highlight its row in the size list, Enter opens the selected folder, and Backspace goes up a level. Clicking a box opens the deepest folder under the pointer, a right click goes up, and the wheel scrolls the page. PgUp, PgDn, Home and End scroll the page from the keyboard. The treemap and Browse share the open folder. A folder below the saved scan's depth is read with a scoped scan, as in Browse, and shows one level of boxes. Charts is the only view that turns on mouse reporting, so the other views keep the terminal's text selection. `o` switches the cleanup chart between all ages and seven days or older, the same setting as Cleanup. History plots each scan as a dot between the smallest and largest value instead of from zero, so a change of a few gigabytes on a terabyte volume stays visible; the axis labels show that range.

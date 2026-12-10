@@ -12,24 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// Fixed categorical order, so a folder keeps its color while its rank changes
-// only when the data does. Past eight slots, folders fold into "Other".
-var chartPalette = []lipgloss.Style{
-	lipgloss.NewStyle().Foreground(lipgloss.Color("#338ced")),
-	lipgloss.NewStyle().Foreground(lipgloss.Color("#e76624")),
-	lipgloss.NewStyle().Foreground(lipgloss.Color("#00a888")),
-	lipgloss.NewStyle().Foreground(lipgloss.Color("#d28e05")),
-	lipgloss.NewStyle().Foreground(lipgloss.Color("#e24d8b")),
-	lipgloss.NewStyle().Foreground(lipgloss.Color("#0aac23")),
-	lipgloss.NewStyle().Foreground(lipgloss.Color("#9887ef")),
-}
-
-var (
-	barStyle    = chartPalette[0]
-	growStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("#eb6263"))
-	mutedStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("#9c9c9c"))
-	eighthBlock = []rune(" ▏▎▍▌▋▊▉")
-)
+var eighthBlock = []rune(" ▏▎▍▌▋▊▉")
 
 type chartBar struct {
 	label string
@@ -414,7 +397,7 @@ func (m *tuiModel) chartKey(key string) (tea.Cmd, bool) {
 		}
 		node := m.chartNodes[m.chartSel]
 		if node.path == "" {
-			m.status = node.name + " spans several folders · open " + shortPath(m.path, m.report.Home) + " in Browse"
+			m.setStatus(statusInfo, node.name+" spans several folders · open "+shortPath(m.path, m.report.Home)+" in Browse")
 			return nil, true
 		}
 		return m.chartOpen(node.path), true
@@ -477,8 +460,7 @@ func (m *tuiModel) chartCell(mouse tea.Mouse) (treemapCell, bool) {
 	if m.tab != chartsTab || m.report == nil || m.help || m.pickingBaseline || m.pendingRemoval != nil {
 		return treemapCell{}, false
 	}
-	navigation, _ := m.navigation()
-	line := mouse.Y - len(m.screenHeader(navigation)) + m.textOffset
+	line := mouse.Y - len(m.layout().header) + m.textOffset
 	if line < m.textOffset || line >= m.textOffset+m.bodyHeight() {
 		return treemapCell{}, false
 	}
