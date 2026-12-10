@@ -191,8 +191,10 @@ func (m *tuiModel) queueTotals() (count int, size bytesUsed) {
 	return len(m.marked), size
 }
 
-// tabBar fits eight full labels in 80 columns. Narrower terminals show the
-// active label and digits for the rest. Find highlights the Browse slot.
+// tabBar fits nine full labels in 80 columns while the Queue is empty, and
+// in 83 with up to 99 queued paths, by shortening the Queue label last.
+// Narrower terminals show the active label and digits for the rest. Find
+// highlights the Browse slot.
 func (m *tuiModel) tabBar() string {
 	active := m.tab
 	if active == findTab {
@@ -211,11 +213,21 @@ func (m *tuiModel) tabBar() string {
 		return names
 	}
 	// Roomy tabs pad every label. Tight tabs pad only the active one and
-	// separate the rest with one space.
-	render := func(names []string, tight bool) (string, int) {
+	// separate the rest with one space. Bare tabs pad none.
+	render := func(names []string, tight, bare bool) (string, int) {
 		var b strings.Builder
 		width := 0
 		for i, name := range names {
+			if tuiTab(i) == active && bare {
+				if i > 0 {
+					b.WriteString(" ")
+					width++
+				}
+				label := fmt.Sprintf("%d %s", i+1, name)
+				width += ansi.StringWidth(label)
+				b.WriteString(tabActiveStyle.Render(label))
+				continue
+			}
 			if tuiTab(i) == active {
 				label := fmt.Sprintf(" %d %s ", i+1, name)
 				width += ansi.StringWidth(label)
@@ -225,7 +237,7 @@ func (m *tuiModel) tabBar() string {
 			digit := accentStyle.Render(fmt.Sprintf("%d", i+1)) + " " + tabStyle.Render(name)
 			plain := fmt.Sprintf("%d %s", i+1, name)
 			if tight {
-				if i > 0 && tuiTab(i-1) != active {
+				if i > 0 && (bare || tuiTab(i-1) != active) {
 					b.WriteString(" ")
 					width++
 				}
@@ -244,10 +256,17 @@ func (m *tuiModel) tabBar() string {
 			if count == 0 && name != queue {
 				continue
 			}
-			if bar, width := render(labels(name), tight); width < m.width {
+			if bar, width := render(labels(name), tight, false); width < m.width {
 				return bar
 			}
 		}
+	}
+	short := "Queue"
+	if count > 0 {
+		short = fmt.Sprintf("Queue %d", count)
+	}
+	if bar, width := render(labels(short), true, true); width < m.width {
+		return bar
 	}
 	names := labels(queue)
 	var b strings.Builder
@@ -304,6 +323,10 @@ func (m *tuiModel) subtitleStats() string {
 	case growthTab:
 		if m.delta != nil {
 			return "scanned " + signedSize(m.delta.Allocated.Change)
+		}
+	case agentsTab:
+		if len(m.rows) > 0 {
+			return plural(int64(len(m.rows)), "folder") + " · " + humanBytes(m.agentsTotal()) + " allocated"
 		}
 	}
 	return ""
@@ -447,6 +470,8 @@ func (m *tuiModel) keyBar() string {
 		pairs = []string{"↑↓", "select", "enter", "open", "⌫", "up", "click", "open", "o", "age"}
 	case diskTab:
 		pairs = []string{"F", "full disk access", "/", "filter", "r", "scan again"}
+	case agentsTab:
+		pairs = []string{"enter", "open in browse", "/", "filter", "r", "scan again"}
 	case findTab:
 		pairs = []string{"enter", "expand or open", "⌫", "parent", "p", "show in folder", "space", "mark", "/", "edit"}
 	}
@@ -512,6 +537,8 @@ func (m *tuiModel) subtitle() string {
 		return "Volumes and snapshots"
 	case chartsTab:
 		return "Charts · " + shortPath(m.root, m.report.Home)
+	case agentsTab:
+		return "Coding agent folders" + filter
 	case findTab:
 		if m.findCategory != "" {
 			return "Find · " + m.findCategory + filter
@@ -619,6 +646,10 @@ func (m *tuiModel) emptyTable() string {
 		if m.filter == "" {
 			return "Nothing above the size floor in this folder."
 		}
+	case agentsTab:
+		if m.filter == "" {
+			return "No coding agent folders in this scan."
+		}
 	}
 	return "No matching entries."
 }
@@ -719,7 +750,7 @@ func (m *tuiModel) tableRow(row tuiRow, i, width int) string {
 		labels := [...]string{privateLabel(size), humanBytes(size.Allocated), humanBytes(size.Logical)}
 		titles := [...]string{"Private", "Allocated", "Logical"}
 		metric := m.sort
-		if m.tab == markedTab {
+		if m.tab == markedTab || m.tab == agentsTab {
 			metric = 1
 		}
 		second := 1
@@ -728,7 +759,11 @@ func (m *tuiModel) tableRow(row tuiRow, i, width int) string {
 		}
 		if header {
 			name = "Name"
-			if m.tab != browseTab {
+			switch m.tab {
+			case agentsTab:
+				name = "Agent"
+			case browseTab:
+			default:
 				name = "Path"
 			}
 		}
@@ -751,7 +786,7 @@ func (m *tuiModel) tableRow(row tuiRow, i, width int) string {
 				cells = append(cells, tuiCell{text: row.item.Action, width: 13, left: true, style: mutedStyle})
 			}
 		}
-		if (m.tab == cleanupTab || m.tab == filesTab || m.tab == findTab || m.tab == browseTab) && width >= 66 {
+		if (m.tab == cleanupTab || m.tab == filesTab || m.tab == findTab || m.tab == browseTab || m.tab == agentsTab) && width >= 66 {
 			if header {
 				cells = append(cells, head("Age", 4, false))
 			} else {
@@ -1114,7 +1149,7 @@ func (m *tuiModel) welcomeLogo(room int, now time.Time) []string {
 
 var tuiHelp = []string{
 	"# Views",
-	"1 to 8            Views in tab order, from Overview to Disk",
+	"1 to 9            Views in tab order, from Overview to Agents",
 	"f                 Find saved paths",
 	"c  i              Charts, Disk",
 	"Tab  Shift+Tab    Next or previous view",

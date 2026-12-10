@@ -18,7 +18,7 @@ import (
 type tuiTab int
 
 // The first barTabs tabs appear in the tab bar in this order and open with
-// keys 1 to 8. Find has no slot of its own: it is a search mode of Browse.
+// keys 1 to 9. Find has no slot of its own: it is a search mode of Browse.
 const (
 	overviewTab tuiTab = iota
 	browseTab
@@ -28,12 +28,13 @@ const (
 	growthTab
 	chartsTab
 	diskTab
+	agentsTab
 	findTab
 )
 
-const barTabs = 8
+const barTabs = 9
 
-var tuiTabs = [...]string{"Overview", "Browse", "Files", "Cleanup", "Queue", "Growth", "Charts", "Disk", "Find"}
+var tuiTabs = [...]string{"Overview", "Browse", "Files", "Cleanup", "Queue", "Growth", "Charts", "Disk", "Agents", "Find"}
 var tuiSorts = []string{"Private", "Allocated", "Logical"}
 
 type tuiRow struct {
@@ -522,7 +523,7 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 			current = int(browseTab)
 		}
 		return m.openTab(tuiTab((current + step + barTabs) % barTabs))
-	case "1", "2", "3", "4", "5", "6", "7", "8":
+	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
 		return m.openTab(tuiTab(key[0] - '1'))
 	case "c":
 		return m.openTab(chartsTab)
@@ -561,7 +562,7 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	case "/":
 		switch m.tab {
-		case browseTab, filesTab, cleanupTab, markedTab, growthTab, findTab, diskTab:
+		case browseTab, filesTab, cleanupTab, markedTab, growthTab, findTab, diskTab, agentsTab:
 			m.filtering = true
 		}
 	case "esc":
@@ -612,7 +613,7 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 			if row.dir && (m.tab == browseTab || m.tab == findTab) && key != "p" {
 				return m.openFolder(row.item.Path, "")
 			}
-			if m.tab == growthTab && key == "enter" {
+			if (m.tab == growthTab || m.tab == agentsTab) && key == "enter" {
 				return m.openFolder(row.item.Path, "")
 			}
 			if m.tab == findTab || key == "p" && (m.tab == filesTab || m.tab == cleanupTab || m.tab == markedTab) {
@@ -875,6 +876,12 @@ func (m *tuiModel) rebuild() {
 		}
 	case markedTab:
 		m.rows = m.markedRows(terms)
+	case agentsTab:
+		for _, row := range agentRows(m.report, terms) {
+			if coveringPath(m.removed, localRemovalPath(row.item.Path)) == "" {
+				m.rows = append(m.rows, row)
+			}
+		}
 	}
 	if m.tab <= cleanupTab || m.tab == findTab {
 		sortBy := m.sort

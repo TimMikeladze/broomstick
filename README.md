@@ -53,6 +53,7 @@ Overview shows how full the volume is, how much the cleanup candidates hold, wha
 | `6` | Compare with an earlier scan. Press `b` to choose a baseline. |
 | `7` | See charts: volume use, a treemap you can open folders in with Enter or a click, categories, largest files, cleanup by action, category change, and free space across saved scans. |
 | `8` | See APFS volumes and snapshots, deleted files still held open, and the paths the scan couldn't read. |
+| `9` | See how much space coding agents use: `~/.claude`, `~/.codex`, the Claude app, Cursor, Gemini CLI and others. Enter opens a folder in Browse. |
 | `y` / `O` | Copy the selected path, or reveal it in Finder. |
 | `:` | Search every command by name. |
 

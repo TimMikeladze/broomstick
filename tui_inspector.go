@@ -94,7 +94,9 @@ func (m *tuiModel) inspector(width, height int) []string {
 	dir := row.dir || m.index[it.Path] != nil ||
 		slices.ContainsFunc(m.report.Dirs, func(d item) bool { return d.Path == it.Path })
 	name := row.name
-	if m.tab != browseTab {
+	if m.tab == agentsTab {
+		name, _, _ = strings.Cut(row.name, " · ")
+	} else if m.tab != browseTab {
 		name = filepath.Base(it.Path)
 		if dir {
 			name += "/"
@@ -133,6 +135,10 @@ func (m *tuiModel) inspector(width, height int) []string {
 	}
 	if it.Category != "" {
 		field("Category", it.Category)
+	}
+	if m.tab == agentsTab && row.note != "" {
+		lines = append(lines, "")
+		wrap(row.note, mutedStyle.Render)
 	}
 	if it.Action != "" {
 		field("Action", it.Action)

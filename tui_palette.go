@@ -23,6 +23,7 @@ func (m *tuiModel) commands() []tuiCommand {
 	list := []tuiCommand{
 		{"Go to Overview", "1"}, {"Go to Browse", "2"}, {"Go to Files", "3"}, {"Go to Cleanup", "4"},
 		{"Go to Queue", "5"}, {"Go to Growth", "6"}, {"Go to Charts", "7"}, {"Go to Disk", "8"},
+		{"Go to Agents", "9"},
 		{"Find saved paths", "f"},
 		{"Scan again and save", "r"},
 	}
@@ -49,7 +50,7 @@ func (m *tuiModel) commands() []tuiCommand {
 		list = append(list, tuiCommand{"Choose Growth baseline", "b"})
 	}
 	switch m.tab {
-	case browseTab, filesTab, cleanupTab, markedTab, growthTab, findTab, diskTab:
+	case browseTab, filesTab, cleanupTab, markedTab, growthTab, findTab, diskTab, agentsTab:
 		list = append(list, tuiCommand{"Filter this table", "/"})
 	}
 	return append(list, tuiCommand{"Open Full Disk Access settings", "F"},

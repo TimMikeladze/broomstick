@@ -2,11 +2,11 @@
 
 Broomstick opens on an overview of the current scan. Show volume free space separately from the allocation measured under the scan root. Summarize the reclaimable private bytes in cleanup candidates, the queue, the change since the newest compatible scan, and unreadable paths with the key that opens Full Disk Access. Rank categories by measured allocation and show each category's share. Enter on a category opens matching saved paths.
 
-Number the eight tabs from left to right in the order of a cleanup session: Overview, Browse, Files, Cleanup, Queue, Growth, Charts and Disk. At 80 columns every label fits; narrower terminals show the active label and the other digits. Find is a search mode of Browse and takes the Browse slot while it is open.
+Number the nine tabs from left to right: Overview, Browse, Files, Cleanup, Queue, Growth, Charts and Disk in the order of a cleanup session, then Agents. At 80 columns every label fits while the Queue is empty; narrower terminals show the active label and the other digits. Find is a search mode of Browse and takes the Browse slot while it is open.
 
 Enter opens the selected folder in Browse and Backspace returns to its parent. Use Tab or Shift+Tab to switch views. Left and Right are ignored.
 
-1. Use `1` to `8` for the tabs, `f` for Find, `c` for Charts, `i` for Disk, `:` or Ctrl+K for the command palette, and `?` for key help. Find matches path and category words across saved directories and ranked files. Deduplicate paths, nest each result under the closest matching folder and start collapsed (see [Find as a tree](find-tree.md)). Enter expands a result with nested results and otherwise opens a directory or reveals a file in its parent. Keep `/` as a filter for the current table. Use category bars and narrow layouts that keep filenames visible.
+1. Use `1` to `9` for the tabs, `f` for Find, `c` for Charts, `i` for Disk, `:` or Ctrl+K for the command palette, and `?` for key help. Find matches path and category words across saved directories and ranked files. Deduplicate paths, nest each result under the closest matching folder and start collapsed (see [Find as a tree](find-tree.md)). Enter expands a result with nested results and otherwise opens a directory or reveals a file in its parent. Keep `/` as a filter for the current table. Use category bars and narrow layouts that keep filenames visible.
 2. In Growth, pick the newest compatible earlier scan by scan time. Add a baseline picker on `b` and keep the active comparison while the picker is open. Reuse the CLI's compatibility rules. Load reports one at a time and keep only the newest compatible report plus the filenames and summaries for the picker. History loads in the background after a report opens, so Overview can show the change without blocking keys.
 3. Update the usage guide and verify the workflow on a fixture in both compact and wide terminals. Cover saved scans missing ranked data, duplicate Find results, incompatible or corrupt history, returning to the selected path, and resize behavior.
 
@@ -27,6 +27,10 @@ At 100 columns and wider, the right third of the screen describes the selected r
 ## Disk
 
 `8` or `i` opens Disk. The top lists the APFS container, each volume's allocation and snapshot count, and deleted files that are still held open, read in the background with `diskutil` and `lsof`. Below them, the table lists the scan issues recorded in the report. `F` opens the Full Disk Access pane in System Settings.
+
+## Agents
+
+`9` lists the folders coding agents keep in the home folder, such as `~/.claude`, `~/.codex` and the Claude app's support folder, largest first, with the total in the title. Enter opens a folder in Browse, where its subfolders can be marked. Rows in Agents can't be marked. See [Agents tab](agents-tab.md) for the folders it looks for.
 
 ## Item actions
 

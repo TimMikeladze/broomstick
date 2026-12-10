@@ -4,7 +4,7 @@ The terminal answers three questions in order: how full the disk is, what can go
 
 ## Views
 
-Eight tabs, in the order of a cleanup session. The bar fits 80 columns with full labels. Narrower terminals show the active label and the digits of the others.
+Nine tabs, the first eight in the order of a cleanup session. The bar fits 80 columns with full labels while the Queue is empty. Narrower terminals show the active label and the digits of the others.
 
 | Key | View | Contents |
 | --- | --- | --- |
@@ -16,8 +16,9 @@ Eight tabs, in the order of a cleanup session. The bar fits 80 columns with full
 | `6` | Growth | Directory changes since a baseline, colored by direction |
 | `7` | Charts | Unchanged charts and treemap |
 | `8` | Disk | APFS volumes, snapshots and open unlinked files above the scan issues table |
+| `9` | Agents | Folders kept by coding agents, largest first (see [Agents tab](agents-tab.md)) |
 
-`f` opens Find, `c` Charts and `i` Disk. Find is highlighted under Browse in the tab bar. Tab and Shift+Tab cycle the eight tabs. Left and Right stay ignored (see 89dd640).
+`f` opens Find, `c` Charts and `i` Disk. Find is highlighted under Browse in the tab bar. Tab and Shift+Tab cycle the nine tabs. Left and Right stay ignored (see 89dd640).
 
 ## Layout
 
