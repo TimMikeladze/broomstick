@@ -265,10 +265,6 @@ func (m *tuiModel) tabBar() string {
 	return m.fitStyled(b.String())
 }
 
-func (m *tuiModel) pendingDeletionLabel() string {
-	return fmt.Sprintf("%s (%d)", tuiTabs[markedTab], len(m.marked))
-}
-
 // viewTitle names what the table shows, with totals on the right.
 func (m *tuiModel) viewTitle() string {
 	left, right := m.subtitle(), m.subtitleStats()
@@ -335,7 +331,7 @@ func (m *tuiModel) footer(inspector bool) []string {
 }
 
 func (m *tuiModel) statusVisible() bool {
-	return m.status != "" && (m.statusAt.IsZero() || time.Since(m.statusAt) <= 6*time.Second)
+	return m.status != "" && (m.report == nil || m.statusAt.IsZero() || time.Since(m.statusAt) <= 6*time.Second)
 }
 
 func plural(n int64, noun string) string {
@@ -450,8 +446,10 @@ func (m *tuiModel) keyBar() string {
 	if m.report != nil && m.tab != overviewTab && m.tab != chartsTab {
 		pairs = append(pairs, "y", "copy", "O", "finder")
 	}
-	pairs = append(pairs, ":", "commands", "?", "help", "q", "quit")
-	limit := m.width - 1
+	pairs = append(pairs, ":", "commands")
+	// Help and quit always show; view keys fill the space before them.
+	global := keyHints("?", "help", "q", "quit")
+	limit := m.width - 1 - ansi.StringWidth(global) - 2
 	var out string
 	for i := 0; i+1 < len(pairs); i += 2 {
 		next := keyHints(pairs[i], pairs[i+1])
@@ -463,7 +461,10 @@ func (m *tuiModel) keyBar() string {
 		}
 		out = next
 	}
-	return out
+	if out == "" {
+		return global
+	}
+	return out + "  " + global
 }
 
 func (m *tuiModel) subtitle() string {
@@ -859,11 +860,6 @@ func padRight(s string, width int) string {
 	return s + strings.Repeat(" ", max(0, width-ansi.StringWidth(s)))
 }
 
-func meter(share float64, width int) string {
-	filled := int(max(0, min(1, share))*float64(width) + .5)
-	return strings.Repeat("█", filled) + strings.Repeat("░", width-filled)
-}
-
 // summary is the dashboard above the Overview and Disk tables, cut to room
 // lines so the table keeps at least three.
 func (m *tuiModel) summary(room int) []string {
@@ -875,7 +871,7 @@ func (m *tuiModel) summary(room int) []string {
 	case overviewTab:
 		lines = m.overviewSummary()
 	case diskTab:
-		lines = m.diskSummary()
+		lines = m.diskSummary(room)
 	default:
 		return nil
 	}
@@ -950,7 +946,9 @@ func (m *tuiModel) overviewSummary() []string {
 	return append(lines, "")
 }
 
-func (m *tuiModel) diskSummary() []string {
+// diskSummary keeps the coverage heading and counts, and drops APFS volume
+// lines first when room is short.
+func (m *tuiModel) diskSummary(room int) []string {
 	var lines []string
 	d := m.diagnostics
 	switch {
@@ -984,7 +982,7 @@ func (m *tuiModel) diskSummary() []string {
 			lines = append(lines, m.summaryLine("", warnStyle.Render(e)))
 		}
 	}
-	lines = append(lines, "", titleStyle.Render(m.fit(fmt.Sprintf("Scan coverage · %s · %d sampled", plural(m.issueCount(), "issue"), len(m.report.Problems)))))
+	coverage := []string{"", titleStyle.Render(m.fit(fmt.Sprintf("Scan coverage · %s · %d sampled", plural(m.issueCount(), "issue"), len(m.report.Problems))))}
 	if m.issueCount() > 0 {
 		names := make([]string, 0, len(m.report.Issues))
 		for kind, count := range m.report.Issues {
@@ -997,13 +995,19 @@ func (m *tuiModel) diskSummary() []string {
 		for _, kind := range names {
 			counts = append(counts, fmt.Sprintf("%s %d", issueLabel(kind), m.report.Issues[kind]))
 		}
-		text := strings.Join(counts, " · ")
+		text := mutedStyle.Render(strings.Join(counts, " · "))
 		if m.report.Issues["permission"] > 0 {
-			text += " · " + keyStyle.Render("F") + " Full Disk Access, then r"
+			text += mutedStyle.Render(" · ") + keyStyle.Render("F") + mutedStyle.Render(" Full Disk Access, then r")
 		}
-		lines = append(lines, m.fitStyled(mutedStyle.Render(text)))
+		coverage = append(coverage, m.fitStyled(text))
 	}
-	return lines
+	if keep := room - len(coverage); len(lines) > keep {
+		lines = lines[:max(0, keep)]
+	}
+	if len(lines) == 0 {
+		coverage = coverage[1:]
+	}
+	return append(lines, coverage...)
 }
 
 // welcome fills the body before the first report: scan progress, or the

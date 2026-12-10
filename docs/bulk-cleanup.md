@@ -10,7 +10,7 @@ Press `5` to review the Queue. The tab shows the number of queued paths and, whe
 
 Press `d` in the Queue to preview permanent deletion of every matching path, including matches below the current page. The preview shows the count, the total size and scrollable full paths. Type `delete` and press Enter to confirm. Items outside the filter stay queued.
 
-Deletion runs in the background. You can keep browsing, filtering, and marking while it runs, and the key line shows `Deleting 2 of 5`. `r` and a second `d` preview wait until the batch finishes, and `q` stays disabled. A preview also waits for a running scan, because the new scan would bring deleted paths back. Ctrl+C stops before the next item and can interrupt a permanent deletion in progress.
+Deletion runs in the background. You can keep browsing, filtering, and marking while it runs, and the status line shows `Deleting 2 of 5`. `r` and a second `d` preview wait until the batch finishes, and `q` stays disabled. A preview also waits for a running scan, because the new scan would bring deleted paths back. Ctrl+C stops before the next item and can interrupt a permanent deletion in progress.
 
 The views drop removed items immediately and keep failed items marked with their errors. The status line reports how many items were deleted and their saved size. Disk Audit doesn't scan again after a removal. It subtracts each removed item's saved size from its parent folders, its category, and the scan total, and reads the volume's free space again. The saved scan on disk is unchanged. Press `r` to scan and save fresh totals.
 

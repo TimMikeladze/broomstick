@@ -143,3 +143,14 @@ func TestTUIEveryViewFitsTheTerminal(t *testing.T) {
 		}
 	}
 }
+
+func TestTUIDiskKeepsCoverageWhenShort(t *testing.T) {
+	m, _ := redesignFixture(t)
+	m.diagnostics = &doctorReport{Container: &apfsContainer{ContainerReference: "disk3",
+		Volumes: []apfsVolume{{Name: "Data"}, {Name: "System"}, {Name: "Preboot"}, {Name: "VM"}}}}
+	m.Update(tea.WindowSizeMsg{Width: 60, Height: 16})
+	press(m, '8', "8")
+	if got := ansi.Strip(m.render()); !strings.Contains(got, "Scan coverage · 2 issues") || !strings.Contains(got, "Full Disk Access") {
+		t.Fatalf("Disk dropped the coverage heading:\n%s", got)
+	}
+}

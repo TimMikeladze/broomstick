@@ -125,7 +125,7 @@ func (m *tuiModel) inspector(width, height int) []string {
 	sizeLine("Allocated", humanBytes(it.Size.Allocated), it.Size.Allocated, metric == 1)
 	sizeLine("Logical", humanBytes(it.Size.Logical), it.Size.Logical, metric == 2)
 	if m.tab == browseTab && m.browseTotal > 0 {
-		field("Share", sharePercent(it.Size.Allocated, m.browseTotal)+" of "+filepath.Base(m.path)+"/")
+		field("Share", sharePercent(it.Size.Allocated, m.browseTotal)+" of "+shortPath(m.path, home))
 	}
 	if it.Modified > 0 {
 		modified := time.Unix(it.Modified, 0)

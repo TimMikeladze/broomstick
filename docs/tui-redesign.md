@@ -35,7 +35,7 @@ The selected row's full path, allocated, private and logical sizes with bars, mo
 
 ## Scan feedback
 
-Scans no longer block the keyboard when a report is already loaded. The footer shows a spinner, entries, entries per second, elapsed time and progress against the previous scan's entry count. The first scan fills the body with the same figures and the path being read. A rescan keeps the open tab, folder and selection when they still exist. Deletion waits for a running scan, and `r` waits for a running deletion.
+Scans no longer block the keyboard when a report is already loaded. The title bar shows a spinner, progress against the previous scan's entry count, the entry count and elapsed time. The first scan fills the body with the entry count, entries per second, elapsed time and the path being read. A rescan keeps the open tab, folder and selection when they still exist. Deletion waits for a running scan, and `r` waits for a running deletion.
 
 ## Item actions
 
@@ -51,4 +51,4 @@ A theme picks light or dark colors from the terminal's reported background. Sele
 ## Checklist
 
 - Done: spec, theme and layout, tab set, inspector, Overview and Disk summaries, scan feedback, Queue totals and size order, table columns, palette, item actions, help, tests, docs and screenshots, live check at 80x24, 120x40 and 42x11 on a sandboxed fixture home.
-- Left: nothing in scope. The light theme has not been checked in a light terminal.
+- Left: nothing in scope. The light theme was checked as rendered output, not in a terminal with a light background.

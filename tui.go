@@ -262,7 +262,8 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		applyTheme(msg.IsDark())
 	case tuiTick:
 		// Toasts last six seconds once the screen is idle.
-		if m.status != "" && !m.statusAt.IsZero() && time.Since(m.statusAt) > 6*time.Second {
+		// Before the first report the status is the reason there is none.
+		if m.report != nil && m.status != "" && !m.statusAt.IsZero() && time.Since(m.statusAt) > 6*time.Second {
 			m.status = ""
 		}
 		if m.busy() {
@@ -545,7 +546,7 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 	case "F":
 		return m.openFullDiskAccess()
 	case "backspace":
-		if (m.tab == browseTab || m.tab == findTab) && m.path != m.root {
+		if m.tab == browseTab && m.path != m.root {
 			return m.openFolder(filepath.Dir(m.path), m.path)
 		}
 	case "enter", "p":
@@ -700,7 +701,7 @@ func immediateFiles(ctx context.Context, path, home string) ([]item, error) {
 		if e.kind != kindFile || e.errno != 0 {
 			continue
 		}
-		file := item{Path: childPath(path, e.name), Size: e.size, Modified: e.modified, Category: category}
+		file := item{Path: childPath(path, e.name), Size: e.size, Modified: e.modified, Category: fileRule(e.name, category)}
 		if fileAction(e.name, fileRule(e.name, category)) == "vm-storage" {
 			file.Action = "vm-storage"
 		}
