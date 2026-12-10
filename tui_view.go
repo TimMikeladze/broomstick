@@ -16,7 +16,7 @@ func (m *tuiModel) View() tea.View {
 	view := tea.NewView(m.render())
 	view.AltScreen = true
 	// Mouse reporting only on Charts, so other views keep text selection.
-	if m.tab == chartsTab && !m.help && !m.pickingBaseline && m.pendingRemoval == nil && m.palette == nil {
+	if m.mapView() && !m.help && !m.pickingBaseline && m.pendingRemoval == nil && m.palette == nil {
 		view.MouseMode = tea.MouseModeCellMotion
 	}
 	view.WindowTitle = "Disk Audit"
@@ -32,7 +32,7 @@ type tuiLayout struct {
 }
 
 func (m *tuiModel) inspectorWidth() int {
-	if m.width < 100 || m.report == nil || m.tab == chartsTab {
+	if m.width < 100 || m.report == nil || m.mapView() {
 		return 0
 	}
 	return min(56, max(34, (m.width-1)/3))
@@ -82,7 +82,7 @@ func (m *tuiModel) render() string {
 	switch {
 	case m.report == nil:
 		body = m.welcome(l.body)
-	case m.tab == chartsTab:
+	case m.mapView():
 		all := m.textLines()
 		if len(all) > 0 {
 			start := min(m.textOffset, len(all))
@@ -311,7 +311,7 @@ func (m *tuiModel) overlayPage() int { return max(1, m.height-6) }
 
 func (m *tuiModel) clampScroll() {
 	m.helpOffset = max(0, min(m.helpOffset, len(tuiHelp)-m.overlayPage()))
-	if m.tab == chartsTab {
+	if m.mapView() {
 		m.textOffset = max(0, min(m.textOffset, len(m.textLines())-m.bodyHeight()))
 	}
 }
@@ -321,8 +321,8 @@ func (m *tuiModel) clampScroll() {
 func (m *tuiModel) footer(inspector bool) []string {
 	first, second := m.detail()
 	keys := m.keyBar()
-	if inspector || m.tab == chartsTab && m.width >= 100 {
-		if !m.filtering && m.removalDone == nil && m.loading == "" && !m.statusVisible() && m.tab != chartsTab {
+	if inspector || m.mapView() && m.width >= 100 {
+		if !m.filtering && m.removalDone == nil && m.loading == "" && !m.statusVisible() && !m.mapView() {
 			first = ""
 		}
 		return []string{first, keys}
@@ -379,7 +379,7 @@ func (m *tuiModel) detail() (string, string) {
 		}
 		return m.statusStyle().Render(m.fit(m.status)), m.fit(note)
 	}
-	if m.tab == chartsTab {
+	if m.mapView() {
 		return m.chartDetail()
 	}
 	row, ok := m.selected()
@@ -427,7 +427,10 @@ func (m *tuiModel) keyBar() string {
 	case overviewTab:
 		pairs = []string{"enter", "paths in category", "4", "cleanup", "r", "scan again"}
 	case browseTab:
-		pairs = []string{"enter", "open", "⌫", "up", "space", "mark", "d", "queue", "f", "find", "/", "filter", "s", "size"}
+		pairs = []string{"enter", "open", "⌫", "up", "space", "mark", "d", "queue", "t", "treemap", "f", "find", "/", "filter", "s", "size"}
+		if m.browseMap {
+			pairs = []string{"↑↓", "select", "enter", "open", "⌫", "up", "space", "mark", "d", "queue", "t", "list", "click", "open"}
+		}
 	case filesTab:
 		pairs = []string{"space", "mark", "d", "queue", "p", "show in folder", "/", "filter", "s", "size"}
 	case cleanupTab:
@@ -1069,6 +1072,7 @@ var tuiHelp = []string{
 	"Home End  g G     First or last row",
 	"Enter             Open a folder, category, result or treemap box",
 	"Backspace         Parent folder",
+	"t                 Browse as a list or a treemap",
 	"p                 Show a file in its folder",
 	"# Mark and delete",
 	"Space             Mark or unmark",
@@ -1194,8 +1198,11 @@ func (m *tuiModel) coverageReason(root string) string {
 }
 
 func (m *tuiModel) textLines() []string {
-	if m.tab == chartsTab {
+	switch {
+	case m.tab == chartsTab:
 		return m.chartLines()
+	case m.mapView():
+		return m.browseMapLines()
 	}
 	return nil
 }

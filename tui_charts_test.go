@@ -172,7 +172,7 @@ func TestTreemapNestsAndCollapsesFolders(t *testing.T) {
 	if strings.Join(names, ",") != "src/,vendor/,Rest" || sum != 600 {
 		t.Fatalf("dev/app/ children %v sum %d", names, sum)
 	}
-	_, lines := m.treemap(nodes, 0)
+	_, lines := m.treemap(nodes, 0, 0)
 	text := ansi.Strip(strings.Join(lines, "\n"))
 	for _, want := range []string{"dev/app/ 600 B", "src/", "old/", "┴"} {
 		if !strings.Contains(text, want) {

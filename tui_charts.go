@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -239,6 +240,30 @@ func (m *tuiModel) categoryChart() []string {
 // it. Folder totals include their children, so the remainder is files and
 // folders below the saved scan's size floor.
 func (m *tuiModel) folderChart() []string {
+	lines := m.folderMap(0)
+	if len(lines) == 0 {
+		return nil
+	}
+	return append(lines, "")
+}
+
+// browseMapLines is the treemap mode of Browse: the map fills the body and
+// the size list shows below it when the body has room for both.
+func (m *tuiModel) browseMapLines() []string {
+	if m.report == nil {
+		return nil
+	}
+	lines := m.folderMap(m.bodyHeight())
+	if len(lines) == 0 {
+		return []string{"  " + mutedStyle.Render(m.fit("No saved subfolders here. Press t for the list."))}
+	}
+	return lines
+}
+
+// folderMap draws the open folder as a treemap. With fill zero it is the
+// Charts section: a title, a fixed-height map and the size list. With fill
+// set it is Browse's treemap mode, which sizes the map to fill rows.
+func (m *tuiModel) folderMap(fill int) []string {
 	r := m.report
 	total := r.Total.Allocated
 	if m.path != r.Root {
@@ -250,6 +275,9 @@ func (m *tuiModel) folderChart() []string {
 		total = siblings[i].Size.Allocated
 	}
 	nodes := m.treemapNodes(m.path, total, len(chartPalette), true)
+	if fill > 0 {
+		nodes = m.withFileBoxes(nodes, total)
+	}
 	if len(nodes) == 0 || total <= 0 {
 		return nil
 	}
@@ -261,10 +289,23 @@ func (m *tuiModel) folderChart() []string {
 	m.chartSel = max(0, min(m.chartSel, len(nodes)-1))
 	m.chartNodes, m.chartTotal = nodes, total
 	labelWidth, barWidth := m.chartWidths()
-	lines := []string{m.chartTitle("Folders in " + shortPath(m.path, r.Home))}
-	grid, rows := m.treemap(nodes, m.chartSel)
+	var lines []string
+	height, legend := 0, true
+	if fill > 0 {
+		legend = fill-len(nodes) >= 10
+		height = fill
+		if legend {
+			height -= len(nodes)
+		}
+	} else {
+		lines = append(lines, m.chartTitle("Folders in "+shortPath(m.path, r.Home)))
+	}
+	grid, rows := m.treemap(nodes, m.chartSel, height)
 	m.chartMap, m.chartMapLine, m.chartLegendLine = grid, len(lines), len(lines)+len(rows)
 	lines = append(lines, rows...)
+	if !legend {
+		return lines
+	}
 	for i, n := range nodes {
 		key := n.style().Render("█")
 		if n.tone == toneFiles {
@@ -278,7 +319,7 @@ func (m *tuiModel) folderChart() []string {
 		}
 		lines = append(lines, m.fitStyled("  "+key+" "+name+values))
 	}
-	return append(lines, "")
+	return lines
 }
 
 func (m *tuiModel) cleanupChart() []string {
@@ -397,7 +438,11 @@ func (m *tuiModel) chartKey(key string) (tea.Cmd, bool) {
 		}
 		node := m.chartNodes[m.chartSel]
 		if node.path == "" {
-			m.setStatus(statusInfo, node.name+" spans several folders · open "+shortPath(m.path, m.report.Home)+" in Browse")
+			where := "open " + shortPath(m.path, m.report.Home) + " in Browse"
+			if m.tab == browseTab {
+				where = "press t for the list"
+			}
+			m.setStatus(statusInfo, node.name+" spans several folders · "+where)
 			return nil, true
 		}
 		return m.chartOpen(node.path), true
@@ -407,6 +452,7 @@ func (m *tuiModel) chartKey(key string) (tea.Cmd, bool) {
 		}
 		from := m.path
 		m.path, m.chartSel = filepath.Dir(m.path), 0
+		m.syncBrowse()
 		m.textLines()
 		for i, n := range m.chartNodes {
 			if n.path == from || strings.HasPrefix(from, n.path+"/") {
@@ -427,13 +473,14 @@ func (m *tuiModel) chartOpen(path string) tea.Cmd {
 		return nil
 	}
 	m.chartSel = 0
-	if _, ok := m.index[path]; ok {
-		m.path = path
-		m.revealChart()
+	if m.isBrowseFile(path) {
+		m.setStatus(statusInfo, "A file · Space marks it, O reveals it in Finder")
 		return nil
 	}
-	if _, ok := m.direct[path]; ok {
+	_, indexed := m.index[path]
+	if _, read := m.direct[path]; indexed || read {
 		m.path = path
+		m.syncBrowse()
 		m.revealChart()
 		return nil
 	}
@@ -457,7 +504,7 @@ func (m *tuiModel) revealChart() {
 
 // chartCell maps a screen position to a treemap cell.
 func (m *tuiModel) chartCell(mouse tea.Mouse) (treemapCell, bool) {
-	if m.tab != chartsTab || m.report == nil || m.help || m.pickingBaseline || m.pendingRemoval != nil {
+	if !m.mapView() || m.report == nil || m.help || m.pickingBaseline || m.pendingRemoval != nil || m.palette != nil {
 		return treemapCell{}, false
 	}
 	line := mouse.Y - len(m.layout().header) + m.textOffset
@@ -474,7 +521,7 @@ func (m *tuiModel) chartClick(mouse tea.Mouse) tea.Cmd {
 	if m.loading != "" {
 		return nil
 	}
-	if mouse.Button == tea.MouseRight && m.tab == chartsTab {
+	if mouse.Button == tea.MouseRight && m.mapView() {
 		cmd, _ := m.chartKey("backspace")
 		return cmd
 	}
@@ -488,7 +535,7 @@ func (m *tuiModel) chartClick(mouse tea.Mouse) tea.Cmd {
 }
 
 func (m *tuiModel) chartWheel(mouse tea.Mouse) {
-	if m.tab != chartsTab {
+	if !m.mapView() {
 		return
 	}
 	switch mouse.Button {
@@ -506,12 +553,109 @@ func (m *tuiModel) chartDetail() (string, string) {
 	}
 	n := m.chartNodes[m.chartSel]
 	first := n.name + " · " + humanBytes(n.value) + " · " + sharePercent(n.value, m.chartTotal)
-	if n.path != "" {
+	if n.path != "" && m.isBrowseFile(n.path) {
+		first = shortPath(n.path, m.report.Home) + " · " + humanBytes(n.value) + " · " + sharePercent(n.value, m.chartTotal)
+	} else if n.path != "" {
 		first = shortPath(n.path, m.report.Home) + "/ · " + humanBytes(n.value) + " · " + sharePercent(n.value, m.chartTotal)
 	}
 	second := "Enter open · Backspace up"
 	if n.path == "" {
 		second = "Not one folder · Backspace up"
 	}
+	if m.tab == browseTab {
+		second += " · t list"
+	}
 	return m.fit(first), m.fit(second)
+}
+
+// mapView reports whether the body is a treemap: Charts, or Browse in
+// treemap mode. Both share the selection, keys and mouse handling.
+func (m *tuiModel) mapView() bool {
+	return m.tab == chartsTab || m.tab == browseTab && m.browseMap
+}
+
+// syncBrowse rebuilds Browse's rows after the treemap moves to another
+// folder, so the list matches when t switches back.
+func (m *tuiModel) syncBrowse() {
+	if m.tab == browseTab {
+		m.cursor, m.offset = 0, 0
+		m.rebuild()
+	}
+}
+
+// toggleBrowseMap switches Browse between the list and the treemap, keeping
+// the selected folder selected.
+func (m *tuiModel) toggleBrowseMap() {
+	m.browseMap = !m.browseMap
+	m.textOffset = 0
+	if m.browseMap {
+		row, _ := m.selected()
+		m.chartSel = 0
+		m.textLines()
+		for i, n := range m.chartNodes {
+			if row.item.Path != "" && (n.path == row.item.Path || strings.HasPrefix(n.path, row.item.Path+"/")) {
+				m.chartSel = i
+				break
+			}
+		}
+		return
+	}
+	if m.chartSel < len(m.chartNodes) {
+		m.reveal(m.chartNodes[m.chartSel].path)
+	}
+}
+
+// selectMapRow points the list cursor at the selected box so marking acts
+// on it. A box that is not a row of this folder reports why.
+func (m *tuiModel) selectMapRow() bool {
+	m.textLines()
+	if m.chartSel >= len(m.chartNodes) {
+		return false
+	}
+	n := m.chartNodes[m.chartSel]
+	if i := slices.IndexFunc(m.rows, func(r tuiRow) bool { return r.item.Path == n.path }); i >= 0 && n.path != "" {
+		m.cursor = i
+		m.clamp()
+		return true
+	}
+	m.setStatus(statusInfo, n.name+" is not one folder here · Enter opens it to mark inside")
+	return false
+}
+
+// withFileBoxes gives Browse's treemap a box for each file in the folder
+// that holds at least 1% of it, taken out of "Files and small folders".
+func (m *tuiModel) withFileBoxes(nodes []treemapNode, total int64) []treemapNode {
+	files := slices.Clone(m.direct[m.path])
+	sortItems(files)
+	rest := slices.IndexFunc(nodes, func(n treemapNode) bool { return n.tone == toneFiles })
+	if rest < 0 {
+		return nodes
+	}
+	var boxes []treemapNode
+	for _, f := range files {
+		if len(boxes) == 6 || f.Size.Allocated*100 < total || f.Size.Allocated > nodes[rest].value || m.chartRemoved(f.Path) {
+			continue
+		}
+		nodes[rest].value -= f.Size.Allocated
+		boxes = append(boxes, treemapNode{name: filepath.Base(f.Path), path: f.Path, value: f.Size.Allocated,
+			tone: (len(nodes) + len(boxes)) % len(treemapFills)})
+	}
+	if nodes[rest].value <= 0 {
+		nodes = slices.Delete(nodes, rest, rest+1)
+	}
+	nodes = append(nodes, boxes...)
+	slices.SortStableFunc(nodes, func(a, b treemapNode) int {
+		if (a.tone < 0) != (b.tone < 0) {
+			if a.tone < 0 {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Compare(b.value, a.value)
+	})
+	return nodes
+}
+
+func (m *tuiModel) isBrowseFile(path string) bool {
+	return m.tab == browseTab && slices.ContainsFunc(m.direct[m.path], func(f item) bool { return f.Path == path })
 }

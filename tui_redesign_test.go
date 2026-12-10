@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -152,5 +153,52 @@ func TestTUIDiskKeepsCoverageWhenShort(t *testing.T) {
 	press(m, '8', "8")
 	if got := ansi.Strip(m.render()); !strings.Contains(got, "Scan coverage · 2 issues") || !strings.Contains(got, "Full Disk Access") {
 		t.Fatalf("Disk dropped the coverage heading:\n%s", got)
+	}
+}
+
+func TestTUIBrowseTreemapMode(t *testing.T) {
+	m, build := redesignFixture(t)
+	app := filepath.Dir(build)
+	video := filepath.Join(app, "render.mov")
+	m.direct[m.root], m.direct[app] = nil, []item{{Path: video, Size: bytesUsed{Allocated: 250}}}
+	press(m, '2', "2")
+	press(m, 't', "t")
+	if !m.mapView() || m.View().MouseMode != tea.MouseModeCellMotion {
+		t.Fatal("t did not switch Browse to the treemap with mouse reporting")
+	}
+	got := ansi.Strip(m.render())
+	if !strings.Contains(got, "app/") || !strings.Contains(got, "node_modules/") || !strings.Contains(got, "t list") {
+		t.Fatalf("treemap missing boxes or keys:\n%s", got)
+	}
+	for _, line := range strings.Split(m.render(), "\n") {
+		if w := ansi.StringWidth(line); w >= m.width {
+			t.Fatalf("treemap line is %d cells: %q", w, ansi.Strip(line))
+		}
+	}
+	// Space marks the folder of the selected box.
+	finishTUICommand(m, press(m, tea.KeySpace, " "))
+	if _, ok := m.marked[app]; !ok {
+		t.Fatalf("Space in the treemap marked %+v", m.marked)
+	}
+	press(m, tea.KeyEnter, "")
+	if m.path != app || !m.browseMap {
+		t.Fatalf("Enter opened %s, treemap %v", m.path, m.browseMap)
+	}
+	// Files large enough get their own box, and Enter on one stays put.
+	if got := ansi.Strip(m.render()); !strings.Contains(got, "render.mov") {
+		t.Fatalf("file box missing:\n%s", got)
+	}
+	m.chartSel = slices.IndexFunc(m.chartNodes, func(n treemapNode) bool { return n.path == video })
+	press(m, tea.KeyEnter, "")
+	if m.path != app || !strings.Contains(m.status, "A file") {
+		t.Fatalf("Enter on a file box went to %s: %q", m.path, m.status)
+	}
+	press(m, tea.KeyBackspace, "")
+	press(m, 't', "t")
+	if m.browseMap || m.path != m.root {
+		t.Fatalf("t did not return to the list at %s", m.path)
+	}
+	if row, ok := m.selected(); !ok || row.item.Path != app {
+		t.Fatalf("list did not keep the selected folder: %+v", row)
 	}
 }

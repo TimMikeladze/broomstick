@@ -353,9 +353,11 @@ func boxGlyph(up, down, left, right, vertical bool) string {
 // boxes tall enough hold their own subfolders under a header row. The
 // selected top-level box gets white rules and an inverted title. The grid is
 // returned for mouse hit testing.
-func (m *tuiModel) treemap(nodes []treemapNode, selected int) (*treemapGrid, []string) {
+func (m *tuiModel) treemap(nodes []treemapNode, selected, height int) (*treemapGrid, []string) {
 	width := m.width - 3
-	height := max(6, min(22, width/5))
+	if height <= 0 {
+		height = max(6, min(22, width/5))
+	}
 	if width < 12 {
 		return nil, nil
 	}

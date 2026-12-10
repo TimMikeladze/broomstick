@@ -91,6 +91,8 @@ type tuiModel struct {
 	help                                      bool
 	helpOffset, textOffset                    int
 	palette                                   *tuiPalette
+	// browseMap shows Browse as a treemap instead of a list.
+	browseMap bool
 	// browseTotal is the allocation of the folder open in Browse, the
 	// denominator of the share column.
 	browseTotal int64
@@ -468,7 +470,18 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.loading != "" {
 		return nil
 	}
-	if m.tab == chartsTab {
+	if m.mapView() {
+		if m.tab == browseTab {
+			switch key {
+			case " ", "space", "d":
+				if !m.selectMapRow() {
+					return nil
+				}
+			case "t":
+				m.toggleBrowseMap()
+				return nil
+			}
+		}
 		if cmd, ok := m.chartKey(key); ok {
 			return cmd
 		}
@@ -495,6 +508,10 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.openTab(tuiTab(key[0] - '1'))
 	case "c":
 		return m.openTab(chartsTab)
+	case "t":
+		if m.tab == browseTab {
+			m.toggleBrowseMap()
+		}
 	case "i":
 		return m.openTab(diskTab)
 	case "f":
@@ -659,6 +676,7 @@ func (m *tuiModel) openFolder(path, reveal string) tea.Cmd {
 
 func (m *tuiModel) showFolder(path, reveal string) {
 	m.path, m.tab, m.cursor, m.offset, m.filter, m.findCategory = path, browseTab, 0, 0, "", ""
+	m.chartSel, m.textOffset = 0, 0
 	m.filtering = false
 	m.rebuild()
 	m.reveal(reveal)

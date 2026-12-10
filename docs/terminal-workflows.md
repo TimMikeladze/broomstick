@@ -12,6 +12,10 @@ Enter opens the selected folder in Browse and Backspace returns to its parent. U
 
 Find uses saved paths, so it can miss files outside the rankings and directories below the report depth. Going to a folder reads the live filesystem. Permanent deletion in the terminal starts in the Queue and requires confirmation. See [Bulk cleanup](bulk-cleanup.md) for marking and filtering.
 
+## Browse as a treemap
+
+`t` in Browse switches between the list and a treemap of the open folder. The treemap fills the screen and lists the boxes below it when there is room for both. It works like the Charts treemap: ↑↓ select a box, Enter or a click opens it, and Backspace or a right click goes up. Files holding at least 1% of the folder get their own box, up to six, taken out of "Files and small folders". Space and `d` mark the selected folder or file, and `y` and `O` copy or reveal it. A box that spans folders, such as `Users/tim/`, can't be marked from here; open it first. The mode stays on as you move between folders, and `t` returns to the list with the same item selected. Browse turns on mouse reporting only while the treemap shows.
+
 ## Scanning
 
 `r` scans in the background. With a report loaded, every view keeps working and the title bar shows progress against the previous scan's entry count. The first scan fills the screen with the entry count, rate, elapsed time and the folder being read. When the scan finishes, the open tab, folder and selected row stay put if the new report still has them.

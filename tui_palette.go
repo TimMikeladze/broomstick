@@ -39,6 +39,9 @@ func (m *tuiModel) commands() []tuiCommand {
 	if m.tab >= browseTab && m.tab <= cleanupTab || m.tab == findTab {
 		list = append(list, tuiCommand{"Change size metric", "s"})
 	}
+	if m.tab == browseTab {
+		list = append(list, tuiCommand{"Switch Browse between list and treemap", "t"})
+	}
 	if m.tab == cleanupTab || m.tab == chartsTab {
 		list = append(list, tuiCommand{"Switch cleanup age filter", "o"})
 	}
@@ -129,7 +132,7 @@ func (m *tuiModel) selectedPath() string {
 	if m.report == nil {
 		return ""
 	}
-	if m.tab == chartsTab {
+	if m.mapView() {
 		if m.chartSel < len(m.chartNodes) {
 			return m.chartNodes[m.chartSel].path
 		}

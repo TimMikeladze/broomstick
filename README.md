@@ -23,7 +23,7 @@ Overview shows how full the volume is, how much the cleanup candidates hold, wha
 
 | Key | Action |
 | --- | --- |
-| `2` | Browse folders with each one's share of its parent. Enter opens a folder and Backspace goes back. |
+| `2` | Browse folders with each one's share of its parent. Enter opens a folder and Backspace goes back. Press `t` to switch Browse to a treemap of the open folder, and back to the list. |
 | `f` | Find saved paths by words from the path or category. |
 | `3` | See the largest files in the scan. |
 | `6` | Compare with an earlier scan. Press `b` to choose a baseline. |
