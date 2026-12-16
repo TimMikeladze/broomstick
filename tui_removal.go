@@ -35,6 +35,8 @@ type tuiRemoval struct {
 	typed   string
 	lines   []string
 	offset  int
+	// selected is set when the preview holds only the rows picked in Queue.
+	selected bool
 }
 
 type tuiMarkMode uint8
@@ -198,6 +200,11 @@ func (m *tuiModel) reviewMarked(path string) {
 
 func (m *tuiModel) markedRows(terms []string) []tuiRow {
 	rows := m.rows
+	for path := range m.picked {
+		if _, ok := m.marked[path]; !ok {
+			delete(m.picked, path)
+		}
+	}
 	for _, path := range slices.Sorted(maps.Keys(m.marked)) {
 		name := shortPath(path, m.report.Home)
 		if len(terms) != 0 && !matchesTerms(name+" "+path, terms) {
@@ -219,16 +226,103 @@ func (m *tuiModel) markedRows(terms []string) []tuiRow {
 	return rows
 }
 
-func (m *tuiModel) confirmDeletion() {
-	if len(m.rows) == 0 {
+// confirmDeletion previews deletion of the Queue rows on screen. With
+// selected set and rows picked, only the picked rows; otherwise every row
+// that matches the filter.
+func (m *tuiModel) confirmDeletion(selected bool) {
+	rows := m.rows
+	if selected && m.pickedCount() > 0 {
+		rows = slices.DeleteFunc(slices.Clone(rows), func(row tuiRow) bool { return !m.isPicked(row.item.Path) })
+	} else {
+		selected = false
+	}
+	if len(rows) == 0 {
 		return
 	}
-	pending := &tuiRemoval{targets: make([]tuiRemovalTarget, 0, len(m.rows))}
-	for _, row := range m.rows {
+	pending := &tuiRemoval{targets: make([]tuiRemovalTarget, 0, len(rows)), selected: selected}
+	for _, row := range rows {
 		pending.targets = append(pending.targets, m.marked[row.item.Path])
 	}
 	m.pendingRemoval = pending
 	m.layoutRemoval()
+}
+
+func (m *tuiModel) isPicked(path string) bool {
+	_, ok := m.picked[path]
+	return ok
+}
+
+// pickedCount counts the picked rows the filter shows.
+func (m *tuiModel) pickedCount() (count int) {
+	for _, row := range m.rows {
+		if m.isPicked(row.item.Path) {
+			count++
+		}
+	}
+	return count
+}
+
+func (m *tuiModel) togglePick() {
+	row, ok := m.selected()
+	if !ok {
+		return
+	}
+	if m.picked == nil {
+		m.picked = make(map[string]struct{})
+	}
+	if m.isPicked(row.item.Path) {
+		delete(m.picked, row.item.Path)
+	} else {
+		m.picked[row.item.Path] = struct{}{}
+	}
+	m.cursor = min(m.cursor+1, len(m.rows)-1)
+	m.clamp()
+}
+
+// pickAll selects every row the filter shows, or clears them when all are
+// already selected.
+func (m *tuiModel) pickAll() {
+	if len(m.rows) == 0 {
+		return
+	}
+	all := m.pickedCount() == len(m.rows)
+	if m.picked == nil {
+		m.picked = make(map[string]struct{})
+	}
+	for _, row := range m.rows {
+		if all {
+			delete(m.picked, row.item.Path)
+		} else {
+			m.picked[row.item.Path] = struct{}{}
+		}
+	}
+}
+
+// unqueuePicked takes the picked rows out of the Queue, or the row under the
+// cursor when none are picked. Nothing is deleted.
+func (m *tuiModel) unqueuePicked() {
+	var paths []string
+	for _, row := range m.rows {
+		if m.isPicked(row.item.Path) {
+			paths = append(paths, row.item.Path)
+		}
+	}
+	if len(paths) == 0 {
+		row, ok := m.selected()
+		if !ok {
+			return
+		}
+		paths = []string{row.item.Path}
+	}
+	for _, path := range paths {
+		delete(m.marked, path)
+		delete(m.picked, path)
+	}
+	m.persistQueue()
+	m.rebuild()
+	m.clamp()
+	count, size := m.queueTotals()
+	m.setStatus(statusInfo, fmt.Sprintf("Removed %d from Queue · %d marked · %s queued", len(paths), count, humanBytes(size.Allocated)))
 }
 
 func (m *tuiModel) removalKey(msg tea.KeyPressMsg) tea.Cmd {

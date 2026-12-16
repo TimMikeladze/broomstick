@@ -73,7 +73,7 @@ If you see access errors for folders you need, press `F` to open **System Settin
 
 ## Review cleanup
 
-Press `4` for cleanup candidates last modified at least seven days ago, with their cleanup action and age. Press `o` there to include newer items. Press Space to mark items and `5` to review the Queue, or press `d` on an item to queue it and open the list. The Queue tab shows the number of marked paths and their size. Press `/` to filter the list. In the Queue, press `d` to preview the matching items, then type `delete` and press Enter to remove them permanently. See the [bulk cleanup guide](docs/bulk-cleanup.md) for batch marking.
+Press `4` for cleanup candidates last modified at least seven days ago, with their cleanup action and age. Press `o` there to include newer items. Press Space to mark items and `5` to review the Queue, or press `d` on an item to queue it and open the list. The Queue tab shows the number of marked paths and their size. Press `/` to filter the list. In the Queue, Space selects rows and `a` selects all of them. `d` previews deleting the selected rows, or every matching row when none are selected; `D` previews every matching row whatever is selected. Type `delete` and press Enter to remove them permanently. `x` takes the selected rows, or the one under the cursor, out of the Queue without deleting anything. See the [bulk cleanup guide](docs/bulk-cleanup.md) for batch marking.
 
 ![Queue showing marked paths, their sizes, and the deletion preview shortcut](docs/screenshots/queue.png)
 

@@ -35,7 +35,12 @@ func (m *tuiModel) commands() []tuiCommand {
 			tuiCommand{"Mark the selected row and open Queue", "d"})
 	}
 	if m.tab == markedTab && len(m.rows) > 0 {
-		list = append(list, tuiCommand{"Preview deletion of the matching queued paths", "d"})
+		list = append(list, tuiCommand{"Select or unselect the queued row", "space"}, tuiCommand{"Select every matching queued row", "a"})
+		if m.pickedCount() > 0 {
+			list = append(list, tuiCommand{"Preview deletion of the selected queued paths", "d"})
+		}
+		list = append(list, tuiCommand{"Preview deletion of all matching queued paths", "D"},
+			tuiCommand{"Unqueue the selected rows or this row", "x"})
 	}
 	if m.tab >= browseTab && m.tab <= cleanupTab || m.tab == findTab {
 		list = append(list, tuiCommand{"Change size metric", "s"})

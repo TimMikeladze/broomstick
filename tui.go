@@ -80,24 +80,26 @@ type tuiModel struct {
 	scanStarted                               time.Time
 	scanBaseline                              int64
 	marked                                    map[string]tuiRemovalTarget
-	queueMod                                  time.Time
-	pendingRemoval                            *tuiRemoval
-	cancelRemoval                             context.CancelFunc
-	removalDone                               *atomic.Int64
-	removalTotal                              int
-	removed                                   map[string]struct{}
-	freeAfterRemoval                          *int64
-	delta                                     *scanDelta
-	diagnostics                               *doctorReport
-	diskLoading, historyLoading               bool
-	growthLoaded                              bool
-	baselines                                 []tuiBaseline
-	baselinePath                              string
-	pickingBaseline                           bool
-	baselineCursor, baselineOffset            int
-	help                                      bool
-	helpOffset, textOffset                    int
-	palette                                   *tuiPalette
+	// picked holds the Queue rows selected with Space, for d and x.
+	picked                         map[string]struct{}
+	queueMod                       time.Time
+	pendingRemoval                 *tuiRemoval
+	cancelRemoval                  context.CancelFunc
+	removalDone                    *atomic.Int64
+	removalTotal                   int
+	removed                        map[string]struct{}
+	freeAfterRemoval               *int64
+	delta                          *scanDelta
+	diagnostics                    *doctorReport
+	diskLoading, historyLoading    bool
+	growthLoaded                   bool
+	baselines                      []tuiBaseline
+	baselinePath                   string
+	pickingBaseline                bool
+	baselineCursor, baselineOffset int
+	help                           bool
+	helpOffset, textOffset         int
+	palette                        *tuiPalette
 	// findRows holds every Find result in tree order, collapsed or not.
 	// findOpen holds the expanded results.
 	findRows []tuiRow
@@ -658,13 +660,35 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		case m.tab == markedTab && m.scanning:
 			m.setStatus(statusInfo, "Wait for the scan to finish, then preview deletion")
 		case m.tab == markedTab:
-			m.confirmDeletion()
+			m.confirmDeletion(true)
 		case m.canMark():
 			return m.markSelected(markAndReview)
 		}
+	case "D":
+		switch {
+		case m.tab != markedTab:
+		case m.cancelRemoval != nil:
+			m.setStatus(statusInfo, "Deletion in progress · Ctrl+C stops")
+		case m.scanning:
+			m.setStatus(statusInfo, "Wait for the scan to finish, then preview deletion")
+		default:
+			m.confirmDeletion(false)
+		}
+	case "x":
+		if m.tab == markedTab {
+			m.unqueuePicked()
+		}
 	case " ", "space":
+		if m.tab == markedTab {
+			m.togglePick()
+			return nil
+		}
 		return m.markSelected(markOne)
 	case "a":
+		if m.tab == markedTab {
+			m.pickAll()
+			return nil
+		}
 		if m.tab == findTab {
 			// Collapsed results count too.
 			return m.markRows(m.findRows, markAll)

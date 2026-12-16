@@ -468,7 +468,10 @@ func (m *tuiModel) keyBar() string {
 	case cleanupTab:
 		pairs = []string{"space", "mark", "a", "mark all", "d", "queue", "o", "age", "p", "show in folder"}
 	case markedTab:
-		pairs = []string{"d", "delete…", "space", "unmark", "/", "filter", "p", "show in folder"}
+		pairs = []string{"space", "select", "a", "select all", "d", "delete all…", "x", "unqueue", "/", "filter", "p", "show in folder"}
+		if m.pickedCount() > 0 {
+			pairs = []string{"space", "select", "a", "select all", "d", "delete selected…", "D", "delete all…", "x", "unqueue", "/", "filter"}
+		}
 	case growthTab:
 		pairs = []string{"enter", "open", "b", "baseline", "/", "filter"}
 	case chartsTab:
@@ -552,6 +555,15 @@ func (m *tuiModel) subtitle() string {
 	case markedTab:
 		count, size := m.queueTotals()
 		totals := fmt.Sprintf("%s allocated · %s private", humanBytes(size.Allocated), humanBytes(size.Private))
+		if picked := m.pickedCount(); picked > 0 {
+			var sel bytesUsed
+			for _, row := range m.rows {
+				if m.isPicked(row.item.Path) {
+					sel.add(row.item.Size)
+				}
+			}
+			totals += fmt.Sprintf(" · %d selected, %s", picked, humanBytes(sel.Allocated))
+		}
 		if m.filter != "" {
 			return fmt.Sprintf("%d of %d marked · %s%s", len(m.rows), count, totals, filter)
 		}
@@ -826,9 +838,17 @@ func (m *tuiModel) tableRow(row tuiRow, i, width int) string {
 			}
 		}
 	} else if m.tab == markedTab {
-		mark = tuiCell{text: " ", width: 1, left: true, style: plainStyle}
-		if row.note != "" && !header {
-			mark = tuiCell{text: "!", width: 1, left: true, style: badStyle.Bold(true)}
+		// A checkbox for selection, then ! when the last deletion failed.
+		mark = tuiCell{text: "    ", width: 4, left: true, style: plainStyle}
+		if !header {
+			box, style := "[ ]", faintStyle
+			if m.isPicked(row.item.Path) {
+				box, style = "[x]", accentStyle.Bold(true)
+			}
+			mark = tuiCell{text: style.Render(box), width: 4, left: true, style: plainStyle}
+			if m.marked[row.item.Path].failure != "" {
+				mark.text += badStyle.Bold(true).Render("!")
+			}
 		}
 	}
 	nameStyle := plainStyle
@@ -1169,9 +1189,12 @@ var tuiHelp = []string{
 	"                  In the treemap, hover names a box, click opens it",
 	"p                 Show a file in its folder",
 	"# Mark and delete",
-	"Space             Mark or unmark",
-	"a                 Mark every matching row",
+	"Space             Mark or unmark; in Queue, select",
+	"a                 Mark every matching row; in Queue, select all",
 	"d                 Mark and open Queue; in Queue, preview deletion",
+	"                  of the selected rows, or all rows if none",
+	"D                 In Queue, preview deletion of all rows",
+	"x                 In Queue, unqueue the selected rows or this row",
 	"[x] [~] [ ]       Marked, inside a marked folder, not marked",
 	"# Selected item",
 	"y                 Copy the path",
@@ -1340,9 +1363,13 @@ func (m *tuiModel) layoutRemoval() {
 func (m *tuiModel) removalView() string {
 	pending := m.pendingRemoval
 	page := m.removalPage()
-	prompt := fmt.Sprintf("Permanently delete %d marked items?", len(pending.targets))
+	kind := "marked"
+	if pending.selected {
+		kind = "selected"
+	}
+	prompt := fmt.Sprintf("Permanently delete %d %s items?", len(pending.targets), kind)
 	if len(pending.targets) == 1 {
-		prompt = "Permanently delete 1 marked item?"
+		prompt = "Permanently delete 1 " + kind + " item?"
 	}
 	var size bytesUsed
 	for _, target := range pending.targets {

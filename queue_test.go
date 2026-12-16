@@ -73,7 +73,7 @@ func TestTUIQueueFollowsQueueFile(t *testing.T) {
 	if got := ansi.Strip(m.render()); !strings.Contains(got, "agent: rebuildable") {
 		t.Errorf("Queue tab missing the queue note:\n%s", got)
 	}
-	press(m, ' ', " ")
+	press(m, 'x', "x")
 	if entries, _ := loadQueue(m.history); len(m.marked) != 0 || len(entries) != 0 {
 		t.Fatalf("unmark did not reach queue.json: marked=%v entries=%+v", m.marked, entries)
 	}

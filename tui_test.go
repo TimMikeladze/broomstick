@@ -266,7 +266,7 @@ func TestTUIMarkIndicatorsAndPendingCount(t *testing.T) {
 	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got, "5 Queue (1") {
 		t.Errorf("compact Pending Deletion tab hid the count: %q", got)
 	}
-	press(m, tea.KeySpace, "")
+	press(m, 'x', "x")
 	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got, "5 Queue (0)") {
 		t.Errorf("tab count did not update after unmarking: %q", got)
 	}
@@ -314,7 +314,7 @@ func TestTUIMarksAcrossFilteredViews(t *testing.T) {
 			t.Fatalf("unexpected mark: %+v", row)
 		}
 	}
-	press(m, tea.KeySpace, " ")
+	press(m, 'x', "x")
 	if len(m.rows) != 5 {
 		t.Fatalf("unmark left %d rows", len(m.rows))
 	}
@@ -358,7 +358,7 @@ func TestTUIVMStorageCanBeRemovedWhenExplicitlySelected(t *testing.T) {
 	}
 	press(m, tea.KeyEscape, "")
 
-	press(m, tea.KeySpace, " ")
+	press(m, 'x', "x")
 	press(m, '3', "3")
 	finishTUICommand(m, press(m, 'p', "p"))
 	finishTUICommand(m, press(m, 'a', "a"))
@@ -618,5 +618,60 @@ func TestTUIRescansSavedReportUnlessNoScan(t *testing.T) {
 		if m.report == nil || m.scanning == noScan {
 			t.Errorf("noScan %v: report loaded %v, scanning %v", noScan, m.report != nil, m.scanning)
 		}
+	}
+}
+
+func TestTUIQueueSelectsRowsToDeleteOrUnqueue(t *testing.T) {
+	home, err := canonicalDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []item
+	for i, name := range []string{"a", "b", "c", "d"} {
+		path := filepath.Join(home, name)
+		writeTestFile(t, path, 1)
+		files = append(files, item{Path: path, Size: bytesUsed{Allocated: int64(400 - i*100), Private: 1}})
+	}
+	m := newTUI(context.Background(), home, "", t.TempDir())
+	m.Update(tuiLoaded{report: &scanReport{Root: home, Home: home, Files: files}})
+	m.Update(tea.WindowSizeMsg{Width: 132, Height: 25})
+	press(m, '3', "3")
+	finishTUICommand(m, press(m, 'a', "a"))
+	press(m, '5', "5")
+
+	// Space selects and moves down; rows are largest first: a, b, c, d.
+	press(m, tea.KeySpace, " ")
+	press(m, tea.KeySpace, " ")
+	if got := ansi.Strip(m.render()); !strings.Contains(got, "[x]  ~/a") || !strings.Contains(got, "[ ]  ~/c") ||
+		!strings.Contains(got, "2 selected, 700 B") {
+		t.Fatalf("selection not shown:\n%s", got)
+	}
+	press(m, 'd', "d")
+	if got := m.render(); !strings.Contains(got, "Permanently delete 2 selected items") || strings.Contains(got, files[2].Path) {
+		t.Fatalf("d should preview only the selected rows:\n%s", got)
+	}
+	press(m, tea.KeyEscape, "")
+	press(m, 'D', "D")
+	if got := m.render(); !strings.Contains(got, "Permanently delete 4 marked items") {
+		t.Fatalf("D should preview every row:\n%s", got)
+	}
+	press(m, tea.KeyEscape, "")
+
+	// x takes the selected rows out of the Queue without deleting them.
+	press(m, 'x', "x")
+	if len(m.marked) != 2 || len(m.picked) != 0 {
+		t.Fatalf("x should unqueue the 2 selected rows: %d marked, %d picked", len(m.marked), len(m.picked))
+	}
+	if _, err := os.Stat(files[0].Path); err != nil {
+		t.Fatal(err)
+	}
+	// a selects all, a again clears.
+	press(m, 'a', "a")
+	if m.pickedCount() != 2 {
+		t.Fatalf("a selected %d of 2", m.pickedCount())
+	}
+	press(m, 'a', "a")
+	if m.pickedCount() != 0 {
+		t.Fatal("a did not clear the selection")
 	}
 }
