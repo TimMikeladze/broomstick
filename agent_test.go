@@ -54,7 +54,7 @@ func TestAgentLiveScanIsReadOnly(t *testing.T) {
 	report := readAgentReport(t, "--root", root, "--min-mb", "0", "--days", "0")
 	if report.Version != 1 || report.Mode != "dry-run" || report.Source != "live_scan" ||
 		report.Root != root || report.DirectoryDepth != 5 ||
-		!report.ApprovalRequired || !strings.Contains(report.ApprovalQuestion, "manual cleanup") ||
+		!report.ApprovalRequired || !strings.Contains(report.ApprovalQuestion, "Broomstick Queue") ||
 		!strings.Contains(report.Handoff, "Ask the user") {
 		t.Fatalf("unexpected report header: %+v", report)
 	}
@@ -75,6 +75,7 @@ func TestAgentLiveScanIsReadOnly(t *testing.T) {
 }
 
 func TestAgentSavedRecommendations(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	root := filepath.Join(t.TempDir(), "offline")
 	started := time.Unix(1_700_000_000, 0)
 	old := started.AddDate(0, 0, -8).Unix()
@@ -130,13 +131,14 @@ func TestAgentRejectsCleanupFlagsAndAmbiguousScope(t *testing.T) {
 		args []string
 		err  string
 	}{
-		{nil, "choose exactly one"},
-		{[]string{"--root", ".", "--from", "scan.json"}, "choose exactly one"},
+		{nil, "no saved scan"},
+		{[]string{"--root", ".", "--from", "scan.json"}, "choose one of"},
 		{[]string{"--root", ".", "--apply"}, "flag provided but not defined"},
 		{[]string{"--root", ".", "--save", "scan.json"}, "flag provided but not defined"},
 		{[]string{"delete", "."}, "expected 0 positional"},
 	} {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
 			var out, stderr bytes.Buffer
 			err := run(t.Context(), append([]string{"agent"}, tt.args...), &out, &stderr)
 			if err == nil || !strings.Contains(err.Error(), tt.err) || out.Len() != 0 {
@@ -147,6 +149,7 @@ func TestAgentRejectsCleanupFlagsAndAmbiguousScope(t *testing.T) {
 }
 
 func TestAgentSavedBoundaryCoverage(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	root := filepath.Join(t.TempDir(), "offline")
 	cache := childPath(root, "cache")
 	other := childPath(root, "other")
@@ -177,5 +180,47 @@ func TestAgentSavedBoundaryCoverage(t *testing.T) {
 	report = readAgentReport(t, "--from", path, "--min-mb", "0", "--days", "0")
 	if report.Candidates == nil || len(report.Candidates) != 0 || report.CandidateNote == "" {
 		t.Fatalf("unexpected candidates with missing boundary samples: %+v", report)
+	}
+}
+
+func TestAgentDefaultsToNewestSavedScan(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	history := historyDir(home)
+	if err := os.MkdirAll(history, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	older, newer := filepath.Join(history, "scan-a.json.gz"), filepath.Join(history, "scan-b.json.gz")
+	for i, path := range []string{older, newer} {
+		snapshot := &scanReport{Version: schemaVersion, Root: filepath.Join(home, []string{"old", "new"}[i]), VolumeID: "fixture"}
+		if err := saveScan(path, snapshot); err != nil {
+			t.Fatal(err)
+		}
+	}
+	past := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(older, past, past); err != nil {
+		t.Fatal(err)
+	}
+	queued := queueEntry{item: item{Path: filepath.Join(home, "cache"), Size: bytesUsed{Allocated: 5}}, Note: "approved"}
+	if err := saveQueue(history, []queueEntry{queued}); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if err := run(t.Context(), []string{"agent"}, &out, &stderr); err != nil {
+		t.Fatalf("agent: %v", err)
+	}
+	var report struct {
+		Source string       `json:"source"`
+		Root   string       `json:"root"`
+		Queued []queueEntry `json:"queued"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.Source != "saved_scan" || report.Root != filepath.Join(home, "new") {
+		t.Fatalf("agent read %s %s, want the newest saved scan", report.Source, report.Root)
+	}
+	if len(report.Queued) != 1 || report.Queued[0].Path != queued.Path || report.Queued[0].Note != "approved" {
+		t.Fatalf("queued = %+v", report.Queued)
 	}
 }

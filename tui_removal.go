@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -24,6 +25,9 @@ type tuiRemovalTarget struct {
 	modified  int64
 	vmStorage bool
 	failure   string
+	// note and added come from queue.json; an agent's queue add sets note.
+	note  string
+	added time.Time
 }
 
 type tuiRemoval struct {
@@ -109,6 +113,7 @@ func (m *tuiModel) markSelected(mode tuiMarkMode) tea.Cmd {
 		m.reviewMarked(markedPath)
 	case markedPath == path:
 		delete(m.marked, path)
+		m.persistQueue()
 		m.setStatus(statusInfo, fmt.Sprintf("Unmarked · %d marked", len(m.marked)))
 		if m.tab == markedTab {
 			m.rebuild()
@@ -159,13 +164,18 @@ func (m *tuiModel) applyMarks(msg tuiMarked) {
 	if m.marked == nil {
 		m.marked = make(map[string]tuiRemovalTarget)
 	}
+	added := time.Now().UTC().Truncate(time.Second)
 	for _, target := range msg.targets {
+		target.added = added
 		m.marked[target.path] = target
 	}
 	for path := range m.marked {
 		if coveringPath(m.marked, filepath.Dir(path)) != "" {
 			delete(m.marked, path)
 		}
+	}
+	if len(msg.targets) != 0 {
+		m.persistQueue()
 	}
 	count, size := m.queueTotals()
 	status, kind := fmt.Sprintf("%d marked · %s queued", count, humanBytes(size.Allocated)), statusGood
@@ -196,7 +206,7 @@ func (m *tuiModel) markedRows(terms []string) []tuiRow {
 		target := m.marked[path]
 		rows = append(rows, tuiRow{
 			item: item{Path: path, Size: target.size, Category: target.category, Action: target.action, Modified: target.modified},
-			name: name, note: target.failure, dir: target.info != nil && target.info.IsDir(),
+			name: name, note: cmp.Or(target.failure, target.note), dir: target.info != nil && target.info.IsDir(),
 		})
 	}
 	// Largest first, so the items worth checking twice lead the list.
@@ -316,6 +326,7 @@ func (m *tuiModel) applyRemovals(msg tuiRemoved) {
 			delete(m.marked, path)
 		}
 	}
+	m.persistQueue()
 	if msg.available != nil {
 		m.freeAfterRemoval = msg.available
 	}
@@ -361,5 +372,76 @@ func subtractFromAncestors(dirs []item, target tuiRemovalTarget) {
 		if _, ok := relativeWithin(localRemovalPath(dirs[i].Path), target.path); ok {
 			dirs[i].Size.subtract(target.size)
 		}
+	}
+}
+
+// syncQueue loads queue.json when it changed since the TUI last read or wrote
+// it, which is how items an agent queues with broomstick queue add show up
+// in an open TUI. Entries that no longer pass the marking checks are dropped.
+func (m *tuiModel) syncQueue() {
+	if m.history == "" || m.report == nil {
+		return
+	}
+	var mod time.Time
+	if info, err := os.Stat(filepath.Join(m.history, queueName)); err == nil {
+		mod = info.ModTime()
+	}
+	if mod.Equal(m.queueMod) {
+		return
+	}
+	m.queueMod = mod
+	entries, err := loadQueue(m.history)
+	if err != nil {
+		m.setStatus(statusBad, err.Error())
+		return
+	}
+	next := make(map[string]tuiRemovalTarget, len(entries))
+	var added int
+	for _, e := range entries {
+		if target, ok := m.marked[e.Path]; ok {
+			target.note = e.Note
+			next[e.Path] = target
+			continue
+		}
+		target, err := removalTarget(e.item, m.report.Home, true)
+		if err != nil {
+			continue
+		}
+		target.note, target.added = e.Note, e.AddedAt
+		next[target.path] = target
+		added++
+	}
+	m.marked = next
+	if len(next) != len(entries) {
+		m.persistQueue()
+	}
+	if added > 0 {
+		count, size := m.queueTotals()
+		m.setStatus(statusGood, fmt.Sprintf("Queue updated · %d marked · %s queued", count, humanBytes(size.Allocated)))
+	}
+	if m.tab == markedTab {
+		m.rebuild()
+	}
+}
+
+// persistQueue writes the marked paths to queue.json, so the Queue survives
+// a restart and broomstick queue list sees what the TUI marked.
+func (m *tuiModel) persistQueue() {
+	if m.history == "" {
+		return
+	}
+	entries := make([]queueEntry, 0, len(m.marked))
+	for _, t := range m.marked {
+		entries = append(entries, queueEntry{
+			item: item{Path: t.path, Size: t.size, Category: t.category, Action: t.action, Modified: t.modified},
+			Note: t.note, AddedAt: t.added,
+		})
+	}
+	if err := saveQueue(m.history, entries); err != nil {
+		m.setStatus(statusBad, "Queue not saved · "+err.Error())
+		return
+	}
+	if info, err := os.Stat(filepath.Join(m.history, queueName)); err == nil {
+		m.queueMod = info.ModTime()
 	}
 }

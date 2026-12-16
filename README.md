@@ -76,20 +76,25 @@ Press `4` for cleanup candidates last modified at least seven days ago, with the
 ```sh
 broomstick scan     # Print a disk usage report
 broomstick doctor   # Show APFS volumes, snapshots, and open unlinked files
-broomstick agent --root "$HOME/Library/Developer"  # Produce a read-only JSON report
+broomstick agent    # JSON cleanup report from the newest saved scan, for agents
+broomstick queue    # List the Queue; queue add PATH adds to it
 broomstick --help   # List all commands, including compare and plan
 ```
 
 Run `broomstick scan --help` for scan options. For tests, run `go test ./...`. See [Releasing](docs/releasing.md) to update the Homebrew package.
 
-Use [agent mode](docs/agent-mode.md) to give Codex or Claude a cleanup shortlist with sizes, coverage, and review instructions. The agent asks which items you approve and hands cleanup back to you. To hand it the latest scan the TUI saved:
+### Let Claude Code or Codex pick what to delete
+
+Install the skill once:
 
 ```sh
-scan=$(ls -t ~/Library/Application\ Support/broomstick/scan-*.json.gz | head -1)
-claude --allowedTools "Bash(broomstick agent:*)" \
-  "Run broomstick agent --from \"$scan\". Propose cleanup options with exact paths and sizes. Ask which I approve and stop there."
-codex --sandbox read-only \
-  "Run broomstick agent --from \"$scan\". Propose cleanup options with exact paths and sizes. Ask which I approve and stop there."
+broomstick skill install
 ```
 
-`broomstick delete --apply` needs an interactive terminal, so the agent can't delete anything with it. Remove approved items in the Queue or with `broomstick delete --apply PATH`.
+```
+Installed /Users/you/.claude/skills/broomstick/SKILL.md
+Installed /Users/you/.codex/skills/broomstick/SKILL.md
+Start a new Claude Code or Codex session and say "use broomstick".
+```
+
+Then say "use broomstick" in a new session. The agent runs `broomstick agent`, proposes cleanup options with paths and sizes, and asks which you approve. It adds those with `broomstick queue add`, and you delete them in the TUI: press `5`, then `d`, and type `delete`. The agent never deletes anything. See [agent mode](docs/agent-mode.md) for the report format and sandbox settings.

@@ -26,6 +26,8 @@ const usage = `Usage: broomstick [command] [options]
   plan       Rank cleanup candidates from a saved scan or a fresh scan
   agent      Analyze disk usage and return a read-only cleanup handoff in JSON
   delete     Preview one path and optionally remove it permanently
+  queue      List, add to or clear the cleanup Queue the TUI deletes from
+  skill      Print the Claude Code and Codex skill, or install it with skill install
 
 Run broomstick <command> --help for options.
 `
@@ -65,6 +67,10 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) error {
 			return runScan(ctx, args[1:], out, stderr, true)
 		case "agent":
 			return runAgent(ctx, args[1:], out, stderr)
+		case "queue":
+			return runQueue(ctx, args[1:], out, stderr)
+		case "skill":
+			return runSkill(args[1:], out, stderr)
 		case "compare":
 			return runCompare(args[1:], out, stderr)
 		case "doctor":

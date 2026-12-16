@@ -80,6 +80,7 @@ type tuiModel struct {
 	scanStarted                               time.Time
 	scanBaseline                              int64
 	marked                                    map[string]tuiRemovalTarget
+	queueMod                                  time.Time
 	pendingRemoval                            *tuiRemoval
 	cancelRemoval                             context.CancelFunc
 	removalDone                               *atomic.Int64
@@ -299,6 +300,7 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.BackgroundColorMsg:
 		applyTheme(msg.IsDark())
 	case tuiTick:
+		m.syncQueue()
 		// Toasts last six seconds once the screen is idle.
 		// Before the first report the status is the reason there is none.
 		if m.report != nil && m.status != "" && !m.statusAt.IsZero() && time.Since(m.statusAt) > 6*time.Second {
@@ -334,6 +336,7 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tuiLoaded:
 		cmd := m.applyLoaded(msg)
+		m.syncQueue()
 		if msg.thenScan && msg.err == nil && !m.scanning {
 			cmd = tea.Batch(cmd, m.refreshScan())
 		}
