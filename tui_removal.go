@@ -403,7 +403,7 @@ func removeTargets(ctx context.Context, pending *tuiRemoval, home, root, history
 // applyRemovals updates the loaded report in place instead of scanning again:
 // removed paths leave every view and their saved sizes come off each ancestor
 // folder, the category and the scan total. Press r for a fresh scan.
-func (m *tuiModel) applyRemovals(msg tuiRemoved) {
+func (m *tuiModel) applyRemovals(msg tuiRemoved) tea.Cmd {
 	m.cancelRemoval()
 	m.cancelRemoval, m.removalDone, m.removing = nil, nil, nil
 	var succeeded, failed int
@@ -425,7 +425,7 @@ func (m *tuiModel) applyRemovals(msg tuiRemoved) {
 	}
 	// A report that arrived after this deletion began came from a scan that
 	// overlapped it.
-	unsure := m.hideRemoved(removed, !m.reportAt.Before(m.removalStarted))
+	unsure := m.hideRemoved(removed, !m.reportAt.Before(m.removalStarted), msg.available)
 	if m.scanning {
 		m.removedDuringScan = append(m.removedDuringScan, removed...)
 	}
@@ -435,9 +435,6 @@ func (m *tuiModel) applyRemovals(msg tuiRemoved) {
 		}
 	}
 	m.persistQueue()
-	if msg.available != nil {
-		m.freeAfterRemoval = msg.available
-	}
 	m.rebuild()
 	status, kind := fmt.Sprintf("Deleted %d · %s", succeeded, humanBytes(freed)), statusGood
 	if failed != 0 {
@@ -450,6 +447,34 @@ func (m *tuiModel) applyRemovals(msg tuiRemoved) {
 		status += " · r rescans for exact totals"
 	}
 	m.setStatus(kind, status)
+	if len(removed) == 0 {
+		return nil
+	}
+	return m.afterDeletion()
+}
+
+// tuiReportSaved reports the rewrite of the loaded scan after a deletion.
+type tuiReportSaved struct{ err error }
+
+// afterDeletion keeps what was measured before the deletion in step with it:
+// the loaded scan is saved again with the deleted items gone and the new free
+// space, so the next launch, broomstick scan --from and an agent's queue add
+// see it, and Disk and Growth read their figures again.
+func (m *tuiModel) afterDeletion() tea.Cmd {
+	var cmds []tea.Cmd
+	if m.reportPath != "" && m.report != nil {
+		path, report := m.reportPath, m.report
+		cmds = append(cmds, func() tea.Msg { return tuiReportSaved{replaceScan(path, report)} })
+	}
+	m.diagnostics = nil
+	if m.tab == diskTab {
+		cmds = append(cmds, m.loadTab())
+	}
+	if m.growthLoaded {
+		m.growthLoaded = false
+		cmds = append(cmds, m.loadHistory())
+	}
+	return tea.Batch(cmds...)
 }
 
 // hideRemoved takes deleted paths out of every view and their sizes off the
@@ -457,7 +482,7 @@ func (m *tuiModel) applyRemovals(msg tuiRemoved) {
 // deletion, so only paths the report lists are subtracted: a listed path was
 // counted, an unlisted one may or may not have been. It reports whether any
 // size was left in place.
-func (m *tuiModel) hideRemoved(removed []tuiRemovalTarget, overlapped bool) (unsure bool) {
+func (m *tuiModel) hideRemoved(removed []tuiRemovalTarget, overlapped bool, available *int64) (unsure bool) {
 	if m.removed == nil {
 		m.removed = make(map[string]struct{})
 	}
@@ -476,34 +501,24 @@ func (m *tuiModel) hideRemoved(removed []tuiRemovalTarget, overlapped bool) (uns
 			return !listed[target.path]
 		})
 	}
-	m.subtractRemoved(removed)
+	m.subtractRemoved(removed, available)
 	return unsure
 }
 
-func (m *tuiModel) subtractRemoved(removed []tuiRemovalTarget) {
-	if len(removed) == 0 || m.report == nil {
+func (m *tuiModel) subtractRemoved(removed []tuiRemovalTarget, available *int64) {
+	if m.report == nil {
 		return
 	}
 	// Copy on write: background history and growth loads may still read the
 	// previous report.
-	report := *m.report
-	report.Dirs = slices.Clone(report.Dirs)
-	report.Categories = maps.Clone(report.Categories)
-	root := localRemovalPath(report.Root)
+	deleted := make([]item, 0, len(removed))
 	for _, target := range removed {
-		if _, ok := relativeWithin(root, target.path); ok {
-			report.Total.subtract(target.size)
-		}
-		if size, ok := report.Categories[target.category]; ok {
-			size.subtract(target.size)
-			report.Categories[target.category] = size
-		}
-		subtractFromAncestors(report.Dirs, target)
+		deleted = append(deleted, item{Path: target.path, Size: target.size, Category: target.category})
 		for _, dirs := range m.index {
 			subtractFromAncestors(dirs, target)
 		}
 	}
-	m.report = &report
+	m.report = withoutDeleted(m.report, deleted, m.removed, available)
 }
 
 func subtractFromAncestors(dirs []item, target tuiRemovalTarget) {

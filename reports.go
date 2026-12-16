@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -153,6 +154,15 @@ func planItems(report *scanReport, days, top int, now time.Time, action, rank st
 }
 
 func saveScan(path string, report *scanReport) error {
+	return storeScan(path, report, false)
+}
+
+// replaceScan overwrites a saved scan, as after a deletion updates it.
+func replaceScan(path string, report *scanReport) error {
+	return storeScan(path, report, true)
+}
+
+func storeScan(path string, report *scanReport, replace bool) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".broomstick-*.json")
 	if err != nil {
 		return err
@@ -175,7 +185,52 @@ func saveScan(path string, report *scanReport) error {
 	if err := errors.Join(encodeErr, closeErr); err != nil {
 		return err
 	}
+	if replace {
+		return os.Rename(f.Name(), path)
+	}
 	return os.Link(f.Name(), path)
+}
+
+// withoutDeleted returns a copy of report with deleted items gone: their
+// sizes come off the total, their category and each listed ancestor folder,
+// and every list drops paths at or below one in gone. available, when set,
+// replaces the measured free space.
+func withoutDeleted(report *scanReport, deleted []item, gone map[string]struct{}, available *int64) *scanReport {
+	next := *report
+	next.Categories = maps.Clone(report.Categories)
+	root := localRemovalPath(report.Root)
+	for _, it := range deleted {
+		path := localRemovalPath(it.Path)
+		if _, ok := relativeWithin(root, path); ok {
+			next.Total.subtract(it.Size)
+		}
+		if size, ok := next.Categories[it.Category]; ok {
+			size.subtract(it.Size)
+			next.Categories[it.Category] = size
+		}
+	}
+	keep := func(list []item) []item {
+		out := make([]item, 0, len(list))
+		for _, it := range list {
+			if coveringPath(gone, localRemovalPath(it.Path)) == "" {
+				out = append(out, it)
+			}
+		}
+		return out
+	}
+	next.Dirs = keep(report.Dirs)
+	for i := range next.Dirs {
+		for _, it := range deleted {
+			if _, ok := relativeWithin(localRemovalPath(next.Dirs[i].Path), localRemovalPath(it.Path)); ok {
+				next.Dirs[i].Size.subtract(it.Size)
+			}
+		}
+	}
+	next.Files, next.LogicalFiles, next.Candidates = keep(report.Files), keep(report.LogicalFiles), keep(report.Candidates)
+	if available != nil {
+		next.Space.Available = *available
+	}
+	return &next
 }
 
 func loadScan(path string) (*scanReport, error) {

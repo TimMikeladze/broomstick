@@ -349,5 +349,31 @@ func runDelete(ctx context.Context, args []string, out, stderr io.Writer) error 
 		return err
 	}
 	fmt.Fprintf(out, "Deleted %s\n", display(path))
+	if err := forgetInSavedScan(history, path); err != nil {
+		fmt.Fprintln(stderr, "Saved scan not updated:", err)
+	}
 	return nil
+}
+
+// forgetInSavedScan takes a deleted path out of the newest saved scan that
+// covers it and records the new free space, so the TUI and queue add see the
+// deletion without a rescan. The size comes off only when the scan listed the
+// path; an unlisted path is below the scan's size cutoffs.
+func forgetInSavedScan(history, path string) error {
+	saved, report, err := newestSavedScan(history)
+	if err != nil {
+		return nil
+	}
+	if _, ok := relativeWithin(localRemovalPath(report.Root), path); !ok {
+		return nil
+	}
+	var deleted []item
+	if it, ok := findScanItem(report, path); ok {
+		deleted = append(deleted, it)
+	}
+	var available *int64
+	if capacity, err := fsSpace(report.Root); err == nil {
+		available = &capacity.Available
+	}
+	return replaceScan(saved, withoutDeleted(report, deleted, map[string]struct{}{path: {}}, available))
 }

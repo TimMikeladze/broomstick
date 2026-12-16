@@ -38,15 +38,15 @@ func savedScans(dir string) ([]savedScan, error) {
 	return paths, nil
 }
 
-func latestScan(history, root string) *scanReport {
+func latestScan(history, root string) (string, *scanReport) {
 	paths, _ := savedScans(history)
 	slices.SortStableFunc(paths, func(a, b savedScan) int { return b.mod.Compare(a.mod) })
 	for _, s := range paths {
 		if report, err := loadScan(s.path); err == nil && report.Root == root {
-			return report
+			return s.path, report
 		}
 	}
-	return nil
+	return "", nil
 }
 
 type tuiBaseline struct {

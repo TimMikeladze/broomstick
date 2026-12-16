@@ -118,9 +118,6 @@ func (m *tuiModel) render() string {
 }
 
 func (m *tuiModel) available() int64 {
-	if m.freeAfterRemoval != nil {
-		return *m.freeAfterRemoval
-	}
 	return m.report.Space.Available
 }
 

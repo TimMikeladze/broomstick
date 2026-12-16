@@ -96,8 +96,10 @@ type tuiModel struct {
 	reportAt, removalStarted time.Time
 	// removedDuringScan holds deletions that finished while a scan ran. The
 	// scan may have counted them, so they are taken off its report too.
-	removedDuringScan              []tuiRemovalTarget
-	freeAfterRemoval               *int64
+	removedDuringScan []tuiRemovalTarget
+	// reportPath is the saved scan the loaded report came from, rewritten
+	// after a deletion. Empty for --from, which is never rewritten.
+	reportPath                     string
 	delta                          *scanDelta
 	diagnostics                    *doctorReport
 	diskLoading, historyLoading    bool
@@ -140,6 +142,8 @@ type tuiLoaded struct {
 	err    error
 	// thenScan starts a fresh scan once the saved report is on screen.
 	thenScan bool
+	// path is the history file the report was read from or saved to.
+	path string
 }
 type tuiFolder struct {
 	path, reveal string
@@ -236,8 +240,8 @@ func (m *tuiModel) openReport() tea.Msg {
 		report, err := loadScan(m.from)
 		return tuiLoaded{report: report, err: err}
 	}
-	if previous := latestScan(m.history, m.root); previous != nil {
-		return tuiLoaded{report: previous, thenScan: !m.noScan}
+	if path, previous := latestScan(m.history, m.root); previous != nil {
+		return tuiLoaded{report: previous, thenScan: !m.noScan, path: path}
 	}
 	return tuiFirstScan{}
 }
@@ -283,10 +287,11 @@ func refreshReport(ctx context.Context, history string, opts scanOptions) tuiLoa
 	}
 	path := filepath.Join(history, "scan-"+report.Started.Format("2006-01-02-150405.000")+".json.gz")
 	err = saveScan(path, report)
-	if err == nil {
-		pruneScans(history, time.Now())
+	if err != nil {
+		return tuiLoaded{report: report, err: err}
 	}
-	return tuiLoaded{report: report, err: err}
+	pruneScans(history, time.Now())
+	return tuiLoaded{report: report, path: path}
 }
 
 // refreshScan scans in the background. With a report loaded, every view
@@ -409,7 +414,11 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tuiMarked:
 		m.applyMarks(msg)
 	case tuiRemoved:
-		m.applyRemovals(msg)
+		return m, m.applyRemovals(msg)
+	case tuiReportSaved:
+		if msg.err != nil {
+			m.setStatus(statusBad, "Saved scan not updated · "+msg.err.Error())
+		}
 	case tuiActionDone:
 		m.applyAction(msg)
 		if msg.fallback != "" {
@@ -442,17 +451,23 @@ func (m *tuiModel) applyLoaded(msg tuiLoaded) tea.Cmd {
 		m.index[parent] = append(m.index[parent], d)
 	}
 	m.delta, m.growthLoaded, m.baselines, m.baselinePath = nil, false, nil, ""
-	m.removed, m.freeAfterRemoval = nil, nil
+	m.removed, m.reportPath = nil, msg.path
 	m.reportAt = time.Now()
 	m.cursor, m.offset, m.textOffset = 0, 0, 0
 	if rescan && msg.err == nil {
 		m.setStatus(statusGood, "Scan saved · "+humanBytes(msg.report.Total.Allocated)+" in "+thousands(msg.report.Entries)+" entries")
 	}
+	var saveAdjusted tea.Cmd
 	if len(m.removedDuringScan) > 0 {
-		if m.hideRemoved(m.removedDuringScan, true) {
+		var available *int64
+		if capacity, err := fsSpace(m.root); err == nil {
+			available = &capacity.Available
+		}
+		if m.hideRemoved(m.removedDuringScan, true, available) {
 			m.setStatus(statusInfo, "Scan saved · it ran during a deletion · r rescans for exact totals")
 		}
 		m.removedDuringScan = nil
+		saveAdjusted = m.afterDeletion()
 	}
 	var reopen tea.Cmd
 	if rescan && keepPath != m.root && m.index[filepath.Dir(keepPath)] != nil &&
@@ -468,7 +483,7 @@ func (m *tuiModel) applyLoaded(msg tuiLoaded) tea.Cmd {
 	m.rebuild()
 	m.reveal(keepRow)
 	ctx, report := m.ctx, msg.report
-	return tea.Batch(m.loadTab(), m.loadHistory(), reopen, func() tea.Msg {
+	return tea.Batch(saveAdjusted, m.loadTab(), m.loadHistory(), reopen, func() tea.Msg {
 		files, err := immediateFiles(ctx, report.Root, report.Home)
 		if err != nil {
 			return nil

@@ -736,3 +736,112 @@ func TestTUIQueueSelectsRowsToDeleteOrUnqueue(t *testing.T) {
 		t.Fatal("a did not clear the selection")
 	}
 }
+
+// runCmd runs cmd and every command a batch holds, feeding results to m.
+func runCmd(m *tuiModel, cmd tea.Cmd) {
+	if cmd == nil {
+		return
+	}
+	switch msg := cmd().(type) {
+	case tea.BatchMsg:
+		for _, c := range msg {
+			runCmd(m, c)
+		}
+	case nil:
+	default:
+		_, next := m.Update(msg)
+		if _, ok := msg.(tuiReportSaved); !ok {
+			return
+		}
+		runCmd(m, next)
+	}
+}
+
+func TestTUIDeletionUpdatesSavedScan(t *testing.T) {
+	home, err := canonicalDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, keep := filepath.Join(home, "gone"), filepath.Join(home, "keep")
+	writeTestFile(t, gone, 1)
+	writeTestFile(t, keep, 1)
+	size := bytesUsed{Allocated: 100, Private: 100}
+	history := t.TempDir()
+	saved := filepath.Join(history, "scan.json.gz")
+	if err := saveScan(saved, &scanReport{Version: schemaVersion, Root: home, Home: home, VolumeID: "volume", Started: time.Now(),
+		Space: space{Total: 1 << 40, Available: 1}, Total: bytesUsed{Allocated: 1000},
+		Categories: map[string]bytesUsed{"Home": {Allocated: 1000}},
+		Files:      []item{{Path: gone, Size: size, Category: "Home"}, {Path: keep, Size: size, Category: "Home"}},
+		Candidates: []item{{Path: gone, Size: size, Category: "Home"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m := newTUI(context.Background(), home, "", history)
+	m.noScan = true
+	m.Update(m.openReport())
+	m.Update(tea.WindowSizeMsg{Width: 132, Height: 25})
+	m.diagnostics = &doctorReport{}
+	m.marked = map[string]tuiRemovalTarget{}
+	target, err := removalTarget(item{Path: gone, Size: size, Category: "Home"}, home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.marked[gone] = target
+	press(m, '9', "9")
+	press(m, 'D', "D")
+	for _, r := range "delete" {
+		press(m, r, string(r))
+	}
+	batch := press(m, tea.KeyEnter, "")
+	if batch == nil {
+		t.Fatalf("deletion did not start: loading %q, status %q, rows %d, pending %v", m.loading, m.status, len(m.rows), m.pendingRemoval != nil)
+	}
+	_, after := m.Update(batch())
+	if m.report.Space.Available <= 1 || m.diagnostics != nil {
+		t.Fatalf("free space %d, diagnostics kept %v", m.report.Space.Available, m.diagnostics != nil)
+	}
+	runCmd(m, after)
+	if m.statusKind == statusBad {
+		t.Fatalf("status %q", m.status)
+	}
+	path, report := latestScan(history, home)
+	if path != saved || report == nil {
+		t.Fatalf("saved scan %q not found", path)
+	}
+	if report.Total.Allocated != 900 || report.Categories["Home"].Allocated != 900 ||
+		report.Space.Available != m.report.Space.Available || len(report.Files) != 1 ||
+		report.Files[0].Path != keep || len(report.Candidates) != 0 {
+		t.Fatalf("saved scan still has the deletion: total %d, space %d, files %+v, candidates %+v",
+			report.Total.Allocated, report.Space.Available, report.Files, report.Candidates)
+	}
+}
+
+func TestDeleteCommandUpdatesSavedScan(t *testing.T) {
+	home, err := canonicalDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, "cache")
+	writeTestFile(t, filepath.Join(dir, "blob"), 1)
+	history := t.TempDir()
+	saved := filepath.Join(history, "scan.json.gz")
+	size := bytesUsed{Allocated: 300}
+	if err := saveScan(saved, &scanReport{Version: schemaVersion, Root: home, Home: home, VolumeID: "volume",
+		Total: bytesUsed{Allocated: 1000}, Dirs: []item{{Path: home, Size: bytesUsed{Allocated: 1000}}, {Path: dir, Size: size}},
+		Files: []item{{Path: filepath.Join(dir, "blob"), Size: size}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := forgetInSavedScan(history, dir); err != nil {
+		t.Fatal(err)
+	}
+	report, err := loadScan(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Total.Allocated != 700 || len(report.Dirs) != 1 || report.Dirs[0].Size.Allocated != 700 ||
+		len(report.Files) != 0 || report.Space.Available == 0 {
+		t.Fatalf("saved scan: total %d, dirs %+v, files %+v, space %d",
+			report.Total.Allocated, report.Dirs, report.Files, report.Space.Available)
+	}
+}
