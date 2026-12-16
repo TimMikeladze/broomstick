@@ -6,7 +6,11 @@ allowed-tools: Bash(broomstick agent *) Bash(broomstick queue *)
 
 # Broomstick cleanup review
 
-Broomstick is a macOS disk usage tool. If `broomstick` isn't on PATH, ask the user to install it with `brew install timmikeladze/tap/broomstick`, then run `broomstick` once to save a scan.
+Broomstick is a macOS disk usage tool. If `broomstick` isn't on PATH, install it:
+
+```sh
+brew install timmikeladze/tap/broomstick
+```
 
 Run the report. With no flags it reads the newest scan Broomstick saved, which covers the whole Data volume:
 
@@ -14,7 +18,13 @@ Run the report. With no flags it reads the newest scan Broomstick saved, which c
 broomstick agent
 ```
 
-If the user named a folder, or there's no saved scan, scan that folder instead:
+If it fails with `no saved scan`, scan the home folder instead. That takes a minute or two on a full disk:
+
+```sh
+broomstick agent --root "$HOME"
+```
+
+If the user named a folder, scan that folder:
 
 ```sh
 broomstick agent --root "$HOME/Library/Developer"

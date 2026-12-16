@@ -14,6 +14,12 @@ brew install timmikeladze/tap/broomstick
 
 Run `broomstick` to open the terminal browser. Run `brew upgrade timmikeladze/tap/broomstick` to update.
 
+To have Claude Code, Codex or another agent find what to delete, install the skill and say "use broomstick". The agent installs Broomstick with Homebrew if it's missing. See [Let Claude Code or Codex pick what to delete](#let-claude-code-or-codex-pick-what-to-delete).
+
+```sh
+npx skills add TimMikeladze/broomstick -g -y
+```
+
 <details>
 <summary>Switch from the original Broomstick tap</summary>
 
@@ -85,11 +91,13 @@ Run `broomstick scan --help` for scan options. For tests, run `go test ./...`. S
 
 ### Let Claude Code or Codex pick what to delete
 
-Install the skill once with [skills.sh](https://skills.sh):
+Install the skill with [skills.sh](https://skills.sh):
 
 ```sh
-npx skills add TimMikeladze/broomstick -g -a claude-code -a codex
+npx skills add TimMikeladze/broomstick -g -y
 ```
+
+This installs the skill for every agent it finds, including Claude Code and Codex. If Broomstick itself isn't installed, the agent installs it with Homebrew the first time you say "use broomstick".
 
 Or from Broomstick itself, which writes `~/.claude/skills/broomstick/SKILL.md` and `~/.agents/skills/broomstick/SKILL.md`:
 

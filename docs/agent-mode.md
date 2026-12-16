@@ -5,10 +5,12 @@ Claude Code or Codex can review disk usage with Broomstick, propose what to dele
 ## Install the skill
 
 ```sh
-npx skills add TimMikeladze/broomstick -g -a claude-code -a codex
+npx skills add TimMikeladze/broomstick -g -y
 ```
 
-The [skills.sh](https://skills.sh) CLI reads `skills/broomstick/SKILL.md` from this repository and links it into `~/.claude/skills` and `~/.agents/skills`, where Codex reads skills. Drop `-g` to install into the current project instead. `npx skills update` pulls later versions.
+The [skills.sh](https://skills.sh) CLI reads `skills/broomstick/SKILL.md` from this repository and installs it to `~/.agents/skills`, where Codex and other agents read skills, with a symlink in `~/.claude/skills` for Claude Code. `-y` installs for every agent it detects without asking; pass `-a claude-code -a codex` to pick. Drop `-g` to install into the current project. `npx skills update` pulls later versions.
+
+The agent installs Broomstick with `brew install timmikeladze/tap/broomstick` when it isn't on PATH, and scans `$HOME` when there's no saved scan yet. Claude Code asks before running `brew`.
 
 The same file is embedded in the binary, so this works without Node:
 
@@ -22,7 +24,7 @@ The skill pre-approves `broomstick agent` and `broomstick queue` in Claude Code,
 
 ## What the agent does
 
-1. Runs `broomstick agent`, which reads the newest scan the TUI saved.
+1. Runs `broomstick agent`, which reads the newest scan the TUI saved, or `broomstick agent --root "$HOME"` when there is none.
 2. Proposes cleanup options with exact paths, sizes and what to check first, then asks which ones you approve.
 3. Runs `broomstick queue add --note REASON PATH...` for the approved paths.
 4. Tells you to open `broomstick`, press `5`, then `d`, and type `delete`.
