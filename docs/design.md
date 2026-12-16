@@ -17,8 +17,9 @@ commands and JSON formats. Use Bubble Tea for raw terminal input, redraws,
 resizing, and terminal restoration. Keep scanning and filesystem effects in
 the same engine the CLI uses.
 
-Open the latest saved scan in Overview and scan in the background when a
-baseline is absent. Browse shows directory allocation and private bytes.
+Open the latest saved scan in Overview and start a background scan, unless
+`--no-scan` is set. With no saved scan for the root, scan first.
+Browse shows directory allocation and private bytes.
 Going deeper than the saved report depth runs a scoped scan. Find uses saved
 paths. Growth picks a compatible baseline from local history, and Disk
 shows APFS accounting with the issue counts and path samples recorded in the

@@ -89,6 +89,12 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) error {
 			if !strings.HasPrefix(args[0], "-") {
 				return fmt.Errorf("unknown command %q. Run broomstick --help", args[0])
 			}
+			// Bare options run scan, except --no-scan, which only the TUI takes.
+			if interactive(out) && slices.ContainsFunc(args, func(a string) bool {
+				return a == "--no-scan" || a == "-no-scan" || strings.HasPrefix(a, "--no-scan=") || strings.HasPrefix(a, "-no-scan=")
+			}) {
+				return runTUI(ctx, args, out, stderr)
+			}
 		}
 	}
 	return runScan(ctx, args, out, stderr, false)

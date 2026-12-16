@@ -59,6 +59,7 @@ const (
 type tuiModel struct {
 	ctx                                       context.Context
 	root, from, history                       string
+	noScan                                    bool
 	report                                    *scanReport
 	problems                                  []problem
 	index                                     map[string][]item
@@ -125,6 +126,8 @@ type tuiModel struct {
 type tuiLoaded struct {
 	report *scanReport
 	err    error
+	// thenScan starts a fresh scan once the saved report is on screen.
+	thenScan bool
 }
 type tuiFolder struct {
 	path, reveal string
@@ -164,6 +167,7 @@ func runTUI(ctx context.Context, args []string, out, stderr io.Writer) error {
 	flags := newFlags("tui", "broomstick tui [options]", stderr)
 	root := flags.String("root", defaultRoot(), "directory for fresh scans")
 	from := flags.String("from", "", "start from a saved scan")
+	noScan := flags.Bool("no-scan", false, "open the latest saved scan without scanning again")
 	if err := parseFlags(flags, args, 0); err != nil {
 		return err
 	}
@@ -182,6 +186,7 @@ func runTUI(ctx context.Context, args []string, out, stderr io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	model := newTUI(ctx, canonical, *from, historyDir(home))
+	model.noScan = *noScan
 	_, err = tea.NewProgram(model, tea.WithInput(os.Stdin),
 		tea.WithOutput(output), tea.WithContext(ctx)).Run()
 	return err
@@ -204,18 +209,20 @@ func interactive(out io.Writer) bool {
 }
 
 func (m *tuiModel) Init() tea.Cmd {
-	root, from, history := m.root, m.from, m.history
-	start := func() tea.Msg {
-		if from != "" {
-			report, err := loadScan(from)
-			return tuiLoaded{report: report, err: err}
-		}
-		if previous := latestScan(history, root); previous != nil {
-			return tuiLoaded{report: previous}
-		}
-		return tuiFirstScan{}
+	return tea.Batch(tickTUI(time.Second), tea.RequestBackgroundColor, m.openReport)
+}
+
+// openReport loads --from or the latest saved scan for the root. A saved scan
+// is shown at once and, unless --no-scan is set, replaced by a fresh scan.
+func (m *tuiModel) openReport() tea.Msg {
+	if m.from != "" {
+		report, err := loadScan(m.from)
+		return tuiLoaded{report: report, err: err}
 	}
-	return tea.Batch(tickTUI(time.Second), tea.RequestBackgroundColor, start)
+	if previous := latestScan(m.history, m.root); previous != nil {
+		return tuiLoaded{report: previous, thenScan: !m.noScan}
+	}
+	return tuiFirstScan{}
 }
 
 // tuiFirstScan starts the first scan when no saved scan matches the root.
@@ -326,7 +333,11 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setFilter(m.filter + strings.TrimSpace(msg.Content))
 		}
 	case tuiLoaded:
-		return m, m.applyLoaded(msg)
+		cmd := m.applyLoaded(msg)
+		if msg.thenScan && msg.err == nil && !m.scanning {
+			cmd = tea.Batch(cmd, m.refreshScan())
+		}
+		return m, cmd
 	case tuiRootFiles:
 		if m.report != nil && m.report.Root == msg.report.Root && m.report.Started.Equal(msg.report.Started) && m.direct != nil {
 			m.direct[msg.report.Root] = msg.files

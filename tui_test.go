@@ -600,3 +600,23 @@ func TestHistoryDirMovesScansFromOldName(t *testing.T) {
 		t.Fatalf("second call returned %s", again)
 	}
 }
+
+func TestTUIRescansSavedReportUnlessNoScan(t *testing.T) {
+	history := t.TempDir()
+	report := scanReport{Version: schemaVersion, Root: "/example", VolumeID: "volume", Started: time.Now()}
+	if err := saveScan(filepath.Join(history, "scan.json.gz"), &report); err != nil {
+		t.Fatal(err)
+	}
+	for _, noScan := range []bool{false, true} {
+		m := newTUI(context.Background(), report.Root, "", history)
+		m.noScan = noScan
+		msg, ok := m.openReport().(tuiLoaded)
+		if !ok || msg.report == nil || msg.thenScan == noScan {
+			t.Fatalf("noScan %v: openReport returned %#v", noScan, msg)
+		}
+		m.Update(msg)
+		if m.report == nil || m.scanning == noScan {
+			t.Errorf("noScan %v: report loaded %v, scanning %v", noScan, m.report != nil, m.scanning)
+		}
+	}
+}
