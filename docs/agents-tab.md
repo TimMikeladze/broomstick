@@ -49,4 +49,4 @@ Nine full labels don't fit 80 columns once the Queue label carries a count. The 
 ## Checklist
 
 - Done: spec, tab and rows, tab bar tier, inspector, keys, palette, help, docs, tests, live check at 80x24 and 120x40 with the saved scan.
-- Left: README screenshots still show eight tabs.
+- Done: README screenshots show nine tabs and the Agents tab.

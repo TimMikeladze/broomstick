@@ -49,7 +49,7 @@ The first launch scans your Mac's writable Data volume and shows its progress. L
 
 ## Browse your disk
 
-Overview shows how full the volume is, how much the cleanup candidates hold, what changed since the last scan, and allocation by category. Press Enter on a category to list its saved paths in Find.
+Overview shows how full the volume is, how much the cleanup candidates hold, what's in the Queue, what changed since the last scan, and allocation by category. Press Enter on a category to list its saved paths in Find.
 
 | Key | Action |
 | --- | --- |
@@ -69,13 +69,23 @@ The treemap draws each folder as a box sized by its allocation, with its own sub
 
 ![Browse as a treemap of the home folder, with workspace/ selected and the size list below](docs/screenshots/treemap.png)
 
+Press `8` for the folders coding agents keep in your home folder. The pane on the right says what each agent cleans up on its own, such as Claude Code removing transcripts older than `cleanupPeriodDays`.
+
+![Agents tab listing Claude Code, Cursor and Codex folders with their sizes](docs/screenshots/agents.png)
+
 If you see access errors for folders you need, press `F` to open **System Settings → Privacy & Security → Full Disk Access** and allow your terminal. Reopen the terminal, launch Broomstick, and press `r`.
 
 ## Review cleanup
 
-Press `4` for cleanup candidates last modified at least seven days ago, with their cleanup action and age. Press `o` there to include newer items. Press Space to mark items and `9` to review the Queue, or press `d` on an item to queue it and open the list. The Queue tab shows the number of marked paths and their size. Press `/` to filter the list. In the Queue, Space selects rows and `a` selects all of them. `d` previews deleting the selected rows, or every matching row when none are selected; `D` previews every matching row whatever is selected. Type `delete` and press Enter to remove them permanently. `x` takes the selected rows, or the one under the cursor, out of the Queue without deleting anything. See the [bulk cleanup guide](docs/bulk-cleanup.md) for batch marking.
+Press `4` for cleanup candidates last modified at least seven days ago, with their cleanup action and age. Press `o` there to include newer items. Press Space to mark items and `9` to review the Queue, or press `d` on an item to queue it and open the list. The Queue tab shows the number of marked paths and their size. Press `/` to filter the list. In the Queue, Space selects rows and `a` selects all of them. `d` previews deleting the selected rows, or every matching row when none are selected; `D` previews every matching row whatever is selected. Type `delete` and press Enter to remove them permanently. `x` takes the selected rows, or the one under the cursor, out of the Queue without deleting anything.
 
-![Queue showing marked paths, their sizes, and the deletion preview shortcut](docs/screenshots/queue.png)
+![Queue with five marked paths, two of them selected, and the delete shortcuts](docs/screenshots/queue.png)
+
+Deletion runs in the background, and you can keep browsing, marking and scanning while it runs. The items being deleted collapse into one block at the top of the Queue with the bytes freed so far and the path being deleted now. Ctrl+C stops before the next item; a half-deleted folder moves back to its original name.
+
+![Queue while deleting: 2 of 3 items done, 241.17 MB of 298.84 MB freed, node_modules being deleted now](docs/screenshots/deleting.png)
+
+When it finishes, Broomstick doesn't scan again. It takes the deleted sizes off their folders, categories and the scan total, reads the volume's free space, and saves the adjusted scan, so the next launch and `broomstick agent` see the deletion too. Press `r` when you want exact totals. See the [bulk cleanup guide](docs/bulk-cleanup.md) for batch marking.
 
 ## Command line
 
@@ -84,6 +94,7 @@ broomstick scan     # Print a disk usage report
 broomstick doctor   # Show APFS volumes, snapshots, and open unlinked files
 broomstick agent    # JSON cleanup report from the newest saved scan, for agents
 broomstick queue    # List the Queue; queue add PATH adds to it
+broomstick delete PATH   # Preview deleting one path; --apply deletes it after you type delete
 broomstick --help   # List all commands, including compare and plan
 ```
 
