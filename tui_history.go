@@ -28,7 +28,7 @@ func savedScans(dir string) ([]savedScan, error) {
 	}
 	var paths []savedScan
 	for _, e := range entries {
-		if !e.Type().IsRegular() || !strings.HasSuffix(e.Name(), ".json.gz") && !strings.HasSuffix(e.Name(), ".json") {
+		if !e.Type().IsRegular() || strings.HasPrefix(e.Name(), ".") || e.Name() == queueName || !strings.HasSuffix(e.Name(), ".json.gz") && !strings.HasSuffix(e.Name(), ".json") {
 			continue
 		}
 		if info, err := e.Info(); err == nil {

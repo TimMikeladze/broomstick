@@ -195,8 +195,13 @@ func runTUI(ctx context.Context, args []string, out, stderr io.Writer) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	model := newTUI(ctx, canonical, *from, historyDir(home))
+	history := historyDir(home)
+	model := newTUI(ctx, canonical, *from, history)
 	model.noScan = *noScan
+	sweepTemp(history, time.Now())
+	if err := recoverDeletion(history); err != nil {
+		model.setStatus(statusBad, err.Error())
+	}
 	_, err = tea.NewProgram(model, tea.WithInput(os.Stdin),
 		tea.WithOutput(output), tea.WithContext(ctx)).Run()
 	return err
@@ -275,7 +280,11 @@ func refreshReport(ctx context.Context, history string, opts scanOptions) tuiLoa
 		return tuiLoaded{report: report, err: err}
 	}
 	path := filepath.Join(history, "scan-"+report.Started.Format("2006-01-02-150405.000")+".json.gz")
-	return tuiLoaded{report: report, err: saveScan(path, report)}
+	err = saveScan(path, report)
+	if err == nil {
+		pruneScans(history, time.Now())
+	}
+	return tuiLoaded{report: report, err: err}
 }
 
 // refreshScan scans in the background. With a report loaded, every view

@@ -63,7 +63,7 @@ Overview shows how full the volume is, how much the cleanup candidates hold, wha
 | `y` / `O` | Copy the selected path, or reveal it in Finder. |
 | `:` | Search every command by name. |
 
-In a terminal 100 columns or wider, a pane on the right describes the selected row: its sizes, age, category, cleanup advice, mark state and largest subfolders. Press `?` for all shortcuts or `q` to quit. Scans are saved in `~/Library/Application Support/broomstick` and contain local paths. Scans saved under the old name, `disk-audit`, move there on the first launch.
+In a terminal 100 columns or wider, a pane on the right describes the selected row: its sizes, age, category, cleanup advice, mark state and largest subfolders. Press `?` for all shortcuts or `q` to quit. Scans are saved in `~/Library/Application Support/broomstick` and contain local paths. Broomstick keeps the 10 newest plus the oldest scan of each of the last 12 months, for Growth baselines. Scans saved under the old name, `disk-audit`, move there on the first launch.
 
 The treemap draws each folder as a box sized by its allocation, with its own subfolders nested inside when there's room. ↑↓ select a top-level box, Enter or a click opens it, and Backspace or a right click goes up. Hovering a box shows its path, size and share below the map. Folders too small to label fold into "Other", and Space marks the selected folder for the Queue.
 
@@ -106,3 +106,13 @@ broomstick skill install
 ```
 
 Then say "use broomstick" in a new session. The agent reads the full `broomstick agent` report, scans big folders that have no cleanup candidates, checks for running builds and unpushed worktrees, then lists everything it would queue by group with paths and sizes and asks which you approve. It adds those with `broomstick queue add`, and you delete them in the TUI: press `5`, then `d`, and type `delete`. The agent never deletes anything. See [agent mode](docs/agent-mode.md) for the report format and sandbox settings.
+
+## Uninstall
+
+Broomstick writes only to `~/Library/Application Support/broomstick` (scans, `queue.json`), plus the skill files if you installed them and any `scan --save` path you chose. See [Files Broomstick writes](docs/files-on-disk.md).
+
+```sh
+brew uninstall broomstick
+rm -rf ~/Library/Application\ Support/broomstick
+rm -rf ~/.claude/skills/broomstick ~/.agents/skills/broomstick
+```

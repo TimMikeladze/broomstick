@@ -311,6 +311,10 @@ func runDelete(ctx context.Context, args []string, out, stderr io.Writer) error 
 		return err
 	}
 	home = alias(home)
+	history := historyDir(home)
+	if err := recoverDeletion(history); err != nil {
+		fmt.Fprintln(stderr, err)
+	}
 	path, identity, err := deletionTarget(flags.Arg(0), home)
 	if err != nil {
 		return err
@@ -341,7 +345,7 @@ func runDelete(ctx context.Context, args []string, out, stderr io.Writer) error 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := deleteConfirmed(ctx, path, home, identity); err != nil {
+	if err := deleteConfirmed(ctx, path, home, history, identity); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "Deleted %s\n", display(path))

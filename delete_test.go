@@ -24,7 +24,7 @@ func TestDeleteTreeKeepsSymlinkTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := deleteConfirmed(context.Background(), tree, home, info); err != nil {
+	if err := deleteConfirmed(context.Background(), tree, home, "", info); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(tree); !errors.Is(err, os.ErrNotExist) {
@@ -54,7 +54,7 @@ func TestDeleteChecksConfirmedIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTestFile(t, path, 4096)
-	err = deleteConfirmed(context.Background(), path, home, info)
+	err = deleteConfirmed(context.Background(), path, home, "", info)
 	if err == nil || !strings.Contains(err.Error(), "changed") {
 		t.Fatalf("replacement deletion produced %v", err)
 	}
@@ -66,7 +66,7 @@ func TestDeleteChecksConfirmedIdentity(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, current, _ := deletionTarget(path, home)
-	if err := deleteConfirmed(ctx, path, home, current); !errors.Is(err, context.Canceled) {
+	if err := deleteConfirmed(ctx, path, home, "", current); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled delete produced %v", err)
 	}
 }

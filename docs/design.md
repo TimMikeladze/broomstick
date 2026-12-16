@@ -36,6 +36,8 @@ when a fresh estimate is needed.
 After literal confirmation, rename each selected item into a private sibling
 staging directory and verify its identity there. Use Darwin's native
 memory-efficient removal for directory trees. Keep mount boundaries in
-place. If an operation fails after staging, report the path containing any
-remainder. Verify with fixture directories and compare measured preview and
+place. If an operation fails after staging, move the remainder back to its
+original name and remove the staging directory; report the staging path only
+when that move fails. `deleting.json` in the history folder names the staging
+directory while it exists, so the next run recovers after a killed process. Verify with fixture directories and compare measured preview and
 deletion times on a high-entry-count tree.

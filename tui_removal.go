@@ -363,18 +363,18 @@ func (m *tuiModel) removalKey(msg tea.KeyPressMsg) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.cancelRemoval, m.removalStarted = cancel, time.Now()
 	m.removalDone, m.removalTotal = &atomic.Int64{}, len(pending.targets)
-	home, root, done := m.report.Home, m.root, m.removalDone
-	return func() tea.Msg { return removeTargets(ctx, pending, home, root, done) }
+	home, root, history, done := m.report.Home, m.root, m.history, m.removalDone
+	return func() tea.Msg { return removeTargets(ctx, pending, home, root, history, done) }
 }
 
-func removeTargets(ctx context.Context, pending *tuiRemoval, home, root string, done *atomic.Int64) tuiRemoved {
+func removeTargets(ctx context.Context, pending *tuiRemoval, home, root, history string, done *atomic.Int64) tuiRemoved {
 	var result tuiRemoved
 	var changed bool
 	for _, target := range pending.targets {
 		if ctx.Err() != nil {
 			break
 		}
-		entry := tuiRemovalResult{target: target, err: deleteConfirmed(ctx, target.path, home, target.info)}
+		entry := tuiRemovalResult{target: target, err: deleteConfirmed(ctx, target.path, home, history, target.info)}
 		result.results = append(result.results, entry)
 		changed = changed || entry.err == nil
 		done.Add(1)

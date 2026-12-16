@@ -9,7 +9,16 @@ import (
 	"syscall"
 )
 
-func deleteConfirmed(ctx context.Context, path, home string, confirmed os.FileInfo) error {
+const (
+	stagePrefix = ".broomstick-delete-"
+	stagedName  = "item"
+)
+
+// deleteConfirmed moves the item into a hidden staging folder beside it and
+// removes it there. When removal stops or fails, the remainder moves back to
+// its original name. history, when set, records the staging folder for
+// recoverDeletion.
+func deleteConfirmed(ctx context.Context, path, home, history string, confirmed os.FileInfo) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -26,7 +35,7 @@ func deleteConfirmed(ctx context.Context, path, home string, confirmed os.FileIn
 		return err
 	}
 	defer parent.Close()
-	stagePath, err := os.MkdirTemp(filepath.Dir(path), ".broomstick-delete-")
+	stagePath, err := os.MkdirTemp(filepath.Dir(path), stagePrefix)
 	if err != nil {
 		return fmt.Errorf("create deletion staging directory: %w", err)
 	}
@@ -36,6 +45,10 @@ func deleteConfirmed(ctx context.Context, path, home string, confirmed os.FileIn
 		return err
 	}
 	defer stage.Close()
+	if err := writeDeletionJournal(history, path, stagePath); err != nil {
+		return fmt.Errorf("record deletion: %w", err)
+	}
+	defer clearDeletionJournal(history)
 	name := filepath.Base(path)
 	if err := verifyEntry(parent, name, st); err != nil {
 		return fmt.Errorf("confirmed path changed: %w", err)
@@ -43,7 +56,6 @@ func deleteConfirmed(ctx context.Context, path, home string, confirmed os.FileIn
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	const stagedName = "item"
 	if err := renameEntry(parent, name, stage, stagedName); err != nil {
 		return fmt.Errorf("stage deletion: %w", err)
 	}
@@ -55,7 +67,13 @@ func deleteConfirmed(ctx context.Context, path, home string, confirmed os.FileIn
 		return fmt.Errorf("path changed and was restored: %w", err)
 	}
 	if err := removeTree(ctx, stage, stagedName); err != nil {
-		return fmt.Errorf("deletion interrupted or incomplete, remainder at %s: %w", remainder, err)
+		if _, statErr := os.Lstat(remainder); errors.Is(statErr, os.ErrNotExist) {
+			return err
+		}
+		if restoreErr := renameEntry(stage, stagedName, parent, name); restoreErr != nil {
+			return fmt.Errorf("deletion interrupted or incomplete, remainder at %s: %w", remainder, err)
+		}
+		return fmt.Errorf("deletion interrupted or incomplete, the rest is back at %s: %w", path, err)
 	}
 	if _, err := os.Lstat(remainder); !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("deletion incomplete, check %s", remainder)
