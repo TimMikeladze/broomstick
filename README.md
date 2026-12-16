@@ -21,15 +21,6 @@ npx skills add TimMikeladze/broomstick -g -y
 ```
 
 <details>
-<summary>Switch from the original Broomstick tap</summary>
-
-```sh
-brew tap timmikeladze/tap && brew reinstall timmikeladze/tap/broomstick
-```
-
-</details>
-
-<details>
 <summary>Build from source</summary>
 
 Requires macOS, [Go 1.26 or newer](https://go.dev/dl/), and Xcode or the Apple Command Line Tools (`xcode-select --install`).
