@@ -85,16 +85,16 @@ Run `broomstick scan --help` for scan options. For tests, run `go test ./...`. S
 
 ### Let Claude Code or Codex pick what to delete
 
-Install the skill once:
+Install the skill once with [skills.sh](https://skills.sh):
+
+```sh
+npx skills add TimMikeladze/broomstick -g -a claude-code -a codex
+```
+
+Or from Broomstick itself, which writes `~/.claude/skills/broomstick/SKILL.md` and `~/.agents/skills/broomstick/SKILL.md`:
 
 ```sh
 broomstick skill install
-```
-
-```
-Installed /Users/you/.claude/skills/broomstick/SKILL.md
-Installed /Users/you/.codex/skills/broomstick/SKILL.md
-Start a new Claude Code or Codex session and say "use broomstick".
 ```
 
 Then say "use broomstick" in a new session. The agent runs `broomstick agent`, proposes cleanup options with paths and sizes, and asks which you approve. It adds those with `broomstick queue add`, and you delete them in the TUI: press `5`, then `d`, and type `delete`. The agent never deletes anything. See [agent mode](docs/agent-mode.md) for the report format and sandbox settings.

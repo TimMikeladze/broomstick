@@ -9,11 +9,12 @@ import (
 	"path/filepath"
 )
 
-//go:embed skill/SKILL.md
+//go:embed skills/broomstick/SKILL.md
 var skillMarkdown []byte
 
-// skillDirs are the user skill folders Claude Code and Codex read.
-var skillDirs = []string{".claude/skills", ".codex/skills"}
+// skillDirs are where Claude Code and Codex read user skills, the same
+// folders npx skills installs to.
+var skillDirs = []string{".claude/skills", ".agents/skills"}
 
 func runSkill(args []string, out, stderr io.Writer) error {
 	flags := newFlags("skill", "broomstick skill [install]", stderr)

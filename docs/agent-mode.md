@@ -5,10 +5,18 @@ Claude Code or Codex can review disk usage with Broomstick, propose what to dele
 ## Install the skill
 
 ```sh
+npx skills add TimMikeladze/broomstick -g -a claude-code -a codex
+```
+
+The [skills.sh](https://skills.sh) CLI reads `skills/broomstick/SKILL.md` from this repository and links it into `~/.claude/skills` and `~/.agents/skills`, where Codex reads skills. Drop `-g` to install into the current project instead. `npx skills update` pulls later versions.
+
+The same file is embedded in the binary, so this works without Node:
+
+```sh
 broomstick skill install
 ```
 
-This writes the skill to `~/.claude/skills/broomstick/SKILL.md` and `~/.codex/skills/broomstick/SKILL.md`. `broomstick skill` prints it without installing. Run `skill install` again after upgrading Broomstick to pick up changes. Start a new Claude Code or Codex session and say "use broomstick".
+This writes `~/.claude/skills/broomstick/SKILL.md` and `~/.agents/skills/broomstick/SKILL.md`. `broomstick skill` prints it without installing. Run `skill install` again after upgrading Broomstick to pick up changes. Start a new Claude Code or Codex session and say "use broomstick".
 
 The skill pre-approves `broomstick agent` and `broomstick queue` in Claude Code, so those run without a permission prompt. Any other command still asks.
 
