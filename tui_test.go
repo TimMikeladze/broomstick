@@ -804,6 +804,11 @@ func TestTUIDeletionUpdatesSavedScan(t *testing.T) {
 	if m.statusKind == statusBad {
 		t.Fatalf("status %q", m.status)
 	}
+	// Deleting a recreated copy of the same path takes nothing more off.
+	m.hideRemoved([]tuiRemovalTarget{target}, false, nil)
+	if m.report.Total.Allocated != 900 {
+		t.Fatalf("a second deletion of %s subtracted again: total %d", gone, m.report.Total.Allocated)
+	}
 	path, report := latestScan(history, home)
 	if path != saved || report == nil {
 		t.Fatalf("saved scan %q not found", path)

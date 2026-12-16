@@ -486,6 +486,11 @@ func (m *tuiModel) hideRemoved(removed []tuiRemovalTarget, overlapped bool, avai
 	if m.removed == nil {
 		m.removed = make(map[string]struct{})
 	}
+	// A path deleted earlier in this session was recreated after the report
+	// was made, so the report never counted it.
+	removed = slices.DeleteFunc(slices.Clone(removed), func(target tuiRemovalTarget) bool {
+		return coveringPath(m.removed, target.path) != ""
+	})
 	for _, target := range removed {
 		m.removed[target.path] = struct{}{}
 	}
