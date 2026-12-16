@@ -105,4 +105,4 @@ Or from Broomstick itself, which writes `~/.claude/skills/broomstick/SKILL.md` a
 broomstick skill install
 ```
 
-Then say "use broomstick" in a new session. The agent runs `broomstick agent`, proposes cleanup options with paths and sizes, and asks which you approve. It adds those with `broomstick queue add`, and you delete them in the TUI: press `5`, then `d`, and type `delete`. The agent never deletes anything. See [agent mode](docs/agent-mode.md) for the report format and sandbox settings.
+Then say "use broomstick" in a new session. The agent reads the full `broomstick agent` report, scans big folders that have no cleanup candidates, checks for running builds and unpushed worktrees, then lists everything it would queue by group with paths and sizes and asks which you approve. It adds those with `broomstick queue add`, and you delete them in the TUI: press `5`, then `d`, and type `delete`. The agent never deletes anything. See [agent mode](docs/agent-mode.md) for the report format and sandbox settings.

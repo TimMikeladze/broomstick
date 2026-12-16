@@ -20,7 +20,9 @@ broomstick skill install
 
 This writes `~/.claude/skills/broomstick/SKILL.md` and `~/.agents/skills/broomstick/SKILL.md`. `broomstick skill` prints it without installing. Run `skill install` again after upgrading Broomstick to pick up changes. Start a new Claude Code or Codex session and say "use broomstick".
 
-The skill pre-approves `broomstick agent` and `broomstick queue` in Claude Code, so those run without a permission prompt. Any other command still asks.
+The skill pre-approves `broomstick agent`, `broomstick queue` and the read-only checks it runs (`jq`, `du`, `ls`, `pgrep`, `lsof`, `git -C`, `xcrun simctl list`, `docker system df`, `tmutil listlocalsnapshots`) in Claude Code, so those run without a permission prompt. Any other command still asks.
+
+The skill reads the full report (`--top 500 --days 0 --min-mb 16`), scans big folders that have no candidates, and checks for running builds and unpushed worktrees before it asks. It never runs cleanup commands such as `docker system prune` or `git worktree remove`; it gives them to you.
 
 ## What the agent does
 
