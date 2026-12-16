@@ -86,8 +86,10 @@ type tuiModel struct {
 	pendingRemoval *tuiRemoval
 	cancelRemoval  context.CancelFunc
 	removalDone    *atomic.Int64
-	removalTotal   int
-	removed        map[string]struct{}
+	// removing holds the running deletion's targets in the order they are
+	// deleted. They leave the Queue list and show as one progress block.
+	removing []tuiRemovalTarget
+	removed  map[string]struct{}
 	// reportAt is when the loaded report arrived and removalStarted when the
 	// running deletion began. A report that arrived first cannot have seen
 	// the deletion, so its sizes come off exactly.

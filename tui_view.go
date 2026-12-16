@@ -396,9 +396,9 @@ func (m *tuiModel) detail() (string, string) {
 		return accentStyle.Bold(true).Render(label) + query, mutedStyle.Render(m.fit("Enter keep · ↑↓ move · Esc clear"))
 	}
 	if m.removalDone != nil {
-		done := min(m.removalDone.Load()+1, int64(m.removalTotal))
-		text := fmt.Sprintf("Deleting %d of %d… · Ctrl+C stops", done, m.removalTotal)
-		bar := meterBar(float64(done-1)/float64(max(1, m.removalTotal)), 12, badStyle)
+		done, share, _, _ := m.removalProgress()
+		text := fmt.Sprintf("Deleting %d of %d… · Ctrl+C stops", min(done+1, len(m.removing)), len(m.removing))
+		bar := meterBar(share, 12, badStyle)
 		return badStyle.Render(spinner(time.Now())) + " " + titleStyle.Render(m.fit(text)) + "  " + bar, m.fit(m.status)
 	}
 	if m.loading != "" {
@@ -554,6 +554,15 @@ func (m *tuiModel) subtitle() string {
 		return "Find in saved scan" + filter
 	case markedTab:
 		count, size := m.queueTotals()
+		for _, target := range m.removing {
+			if _, ok := m.marked[target.path]; ok {
+				count--
+				size.subtract(target.size)
+			}
+		}
+		if len(m.removing) > 0 && count == 0 {
+			return fmt.Sprintf("Deleting %s", plural(int64(len(m.removing)), "queued item"))
+		}
 		totals := fmt.Sprintf("%s allocated · %s private", humanBytes(size.Allocated), humanBytes(size.Private))
 		if picked := m.pickedCount(); picked > 0 {
 			var sel bytesUsed
@@ -569,6 +578,9 @@ func (m *tuiModel) subtitle() string {
 		}
 		if count == 0 {
 			return "Queue is empty"
+		}
+		if len(m.removing) > 0 {
+			return fmt.Sprintf("%d waiting · %s", count, totals)
 		}
 		return fmt.Sprintf("%d marked · %s", count, totals)
 	default:
@@ -657,6 +669,9 @@ func (m *tuiModel) emptyTable() string {
 	case markedTab:
 		if m.filter != "" {
 			return "No marked paths match."
+		}
+		if len(m.removing) > 0 {
+			return "Nothing else is queued. Items you mark now wait here for the next deletion."
 		}
 		return "Mark items with Space in Browse, Files, Cleanup or Find. They wait here until you delete them."
 	case browseTab:
@@ -961,6 +976,8 @@ func (m *tuiModel) summary(room int) []string {
 		lines = m.overviewSummary()
 	case diskTab:
 		lines = m.diskSummary(room)
+	case markedTab:
+		lines = m.removalSummary()
 	default:
 		return nil
 	}
@@ -968,6 +985,58 @@ func (m *tuiModel) summary(room int) []string {
 		lines = lines[:room]
 	}
 	return lines
+}
+
+// removalProgress reads the running deletion: how many targets are done,
+// the share of bytes they held, the bytes freed so far, and the target being
+// deleted now. Targets go one at a time in m.removing order.
+func (m *tuiModel) removalProgress() (done int, share float64, freed int64, current *tuiRemovalTarget) {
+	if m.removalDone == nil || len(m.removing) == 0 {
+		return 0, 0, 0, nil
+	}
+	done = min(int(m.removalDone.Load()), len(m.removing))
+	var total int64
+	for i, target := range m.removing {
+		total += target.size.Allocated
+		if i < done {
+			freed += target.size.Allocated
+		}
+	}
+	share = float64(done) / float64(len(m.removing))
+	if total > 0 {
+		share = float64(freed) / float64(total)
+	}
+	if done < len(m.removing) {
+		current = &m.removing[done]
+	}
+	return done, share, freed, current
+}
+
+// removalSummary collapses the running deletion into a block above the
+// Queue rows that are still waiting.
+func (m *tuiModel) removalSummary() []string {
+	done, share, freed, current := m.removalProgress()
+	if m.removalDone == nil {
+		return nil
+	}
+	var total int64
+	for _, target := range m.removing {
+		total += target.size.Allocated
+	}
+	progress := fmt.Sprintf("%d of %d · %s of %s freed · Ctrl+C stops", done, len(m.removing), humanBytes(freed), humanBytes(total))
+	if m.width >= 66 {
+		progress = meterBar(share, min(28, m.width/4), badStyle) + fmt.Sprintf(" %3.0f%%  ", share*100) + progress
+	}
+	lines := []string{m.summaryLine("Deleting", badStyle.Bold(true).Render(spinner(time.Now()))+" "+progress)}
+	if current != nil {
+		size := humanBytes(current.size.Allocated)
+		room := max(8, m.tableWidth()-12-len(size))
+		if m.width < 60 {
+			room = max(8, m.tableWidth()-2-len(size))
+		}
+		lines = append(lines, m.summaryLine("Now", titleStyle.Render(tailFit(display(shortPath(current.path, m.report.Home)), room))+"  "+mutedStyle.Render(size)))
+	}
+	return append(lines, "")
 }
 
 func (m *tuiModel) summaryLine(label, text string) string {

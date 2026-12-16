@@ -447,14 +447,19 @@ func TestTUIBulkDeleteKeepsFailedMarks(t *testing.T) {
 	if batch == nil {
 		t.Fatal("confirmation did not start the batch")
 	}
-	if got := ansi.Strip(m.render()); !strings.Contains(got, "Deleting 1 of 3") {
-		t.Errorf("running deletion did not show progress:\n%s", got)
+	if got := ansi.Strip(m.render()); !strings.Contains(got, "Deleting 1 of 3") ||
+		!strings.Contains(got, "0 of 3 · 0 B of 300 B freed") || !strings.Contains(got, "Now       ~/remove-a") || len(m.rows) != 0 {
+		t.Errorf("running deletion should collapse its rows into one progress block:\n%s", got)
 	}
-	press(m, 'j', "j")
-	if m.cursor != 1 {
-		t.Errorf("keys were ignored while deleting: cursor %d", m.cursor)
+	// Clearing the filter shows the rows still waiting; the ones being
+	// deleted stay collapsed.
+	press(m, tea.KeyEscape, "")
+	if len(m.rows) != 1 || m.rows[0].item.Path != keep {
+		t.Errorf("the Queue list should hold only the waiting item while deleting: %+v", m.rows)
 	}
-	press(m, 'k', "k")
+	press(m, '/', "/")
+	m.Update(tea.PasteMsg{Content: "~/REMOVE-"})
+	press(m, tea.KeyEnter, "")
 	if press(m, 'd', "d") != nil || m.pendingRemoval != nil {
 		t.Error("a second deletion started while deleting")
 	}
@@ -523,6 +528,10 @@ func TestTUIDeleteWhileScanning(t *testing.T) {
 	batch := press(m, tea.KeyEnter, "")
 	if batch == nil {
 		t.Fatalf("deletion did not start during a scan: %q", m.status)
+	}
+	if got := ansi.Strip(m.render()); !strings.Contains(got, "Deleting 2 queued items") ||
+		!strings.Contains(got, "Nothing else is queued") {
+		t.Errorf("a deletion of the whole Queue should leave only its progress block:\n%s", got)
 	}
 	m.Update(batch())
 	if _, err := os.Stat(a); !errors.Is(err, os.ErrNotExist) {

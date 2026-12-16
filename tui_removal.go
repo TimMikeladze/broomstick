@@ -205,7 +205,14 @@ func (m *tuiModel) markedRows(terms []string) []tuiRow {
 			delete(m.picked, path)
 		}
 	}
+	removing := make(map[string]bool, len(m.removing))
+	for _, target := range m.removing {
+		removing[target.path] = true
+	}
 	for _, path := range slices.Sorted(maps.Keys(m.marked)) {
+		if removing[path] {
+			continue
+		}
 		name := shortPath(path, m.report.Home)
 		if len(terms) != 0 && !matchesTerms(name+" "+path, terms) {
 			continue
@@ -362,7 +369,12 @@ func (m *tuiModel) removalKey(msg tea.KeyPressMsg) tea.Cmd {
 	// one reports back.
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.cancelRemoval, m.removalStarted = cancel, time.Now()
-	m.removalDone, m.removalTotal = &atomic.Int64{}, len(pending.targets)
+	m.removalDone, m.removing = &atomic.Int64{}, pending.targets
+	for _, target := range pending.targets {
+		delete(m.picked, target.path)
+	}
+	m.rebuild()
+	m.clamp()
 	home, root, history, done := m.report.Home, m.root, m.history, m.removalDone
 	return func() tea.Msg { return removeTargets(ctx, pending, home, root, history, done) }
 }
@@ -393,7 +405,7 @@ func removeTargets(ctx context.Context, pending *tuiRemoval, home, root, history
 // folder, the category and the scan total. Press r for a fresh scan.
 func (m *tuiModel) applyRemovals(msg tuiRemoved) {
 	m.cancelRemoval()
-	m.cancelRemoval, m.removalDone, m.removalTotal = nil, nil, 0
+	m.cancelRemoval, m.removalDone, m.removing = nil, nil, nil
 	var succeeded, failed int
 	var freed int64
 	var removed []tuiRemovalTarget
