@@ -220,7 +220,7 @@ func runQueue(ctx context.Context, args []string, out, stderr io.Writer) error {
 			}
 		}
 		total := queueTotal(entries)
-		fmt.Fprintf(out, "Queue: %d item(s), %s. Run broomstick, press 5, then d, and type delete to remove them.\n", len(entries), humanBytes(total))
+		fmt.Fprintf(out, "Queue: %d item(s), %s. Run broomstick, press 9, then d, and type delete to remove them.\n", len(entries), humanBytes(total))
 		if added == 0 {
 			return errors.New("nothing was queued")
 		}

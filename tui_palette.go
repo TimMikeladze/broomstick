@@ -22,8 +22,8 @@ type tuiCommand struct {
 func (m *tuiModel) commands() []tuiCommand {
 	list := []tuiCommand{
 		{"Go to Overview", "1"}, {"Go to Browse", "2"}, {"Go to Files", "3"}, {"Go to Cleanup", "4"},
-		{"Go to Queue", "5"}, {"Go to Growth", "6"}, {"Go to Charts", "7"}, {"Go to Disk", "8"},
-		{"Go to Agents", "9"},
+		{"Go to Growth", "5"}, {"Go to Charts", "6"}, {"Go to Disk", "7"}, {"Go to Agents", "8"},
+		{"Go to Queue", "9"},
 		{"Find saved paths", "f"},
 		{"Scan again and save", "r"},
 	}

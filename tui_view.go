@@ -1018,7 +1018,7 @@ func (m *tuiModel) overviewSummary() []string {
 	}
 	if count, size := m.queueTotals(); count > 0 {
 		lines = append(lines, m.summaryLine("Queue", fmt.Sprintf("%d marked · %s allocated · ", count, humanBytes(size.Allocated))+
-			keyStyle.Render("5")+" to review"))
+			keyStyle.Render("9")+" to review"))
 	}
 	if d := m.delta; d != nil {
 		style := growStyle
@@ -1026,7 +1026,7 @@ func (m *tuiModel) overviewSummary() []string {
 			style = goodStyle
 		}
 		lines = append(lines, m.summaryLine("Growth", style.Render(signedSize(d.Allocated.Change))+" since "+
-			d.OldScan.Local().Format("Jan 2 15:04")+" · free "+signedSize(d.Available.Change)+" · "+keyStyle.Render("6")+" to compare"))
+			d.OldScan.Local().Format("Jan 2 15:04")+" · free "+signedSize(d.Available.Change)+" · "+keyStyle.Render("5")+" to compare"))
 	}
 	if denied := r.Issues["permission"]; denied > 0 {
 		lines = append(lines, m.summaryLine("Access", warnStyle.Render(plural(denied, "path")+" could not be read")+

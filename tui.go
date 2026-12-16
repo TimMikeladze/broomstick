@@ -25,17 +25,17 @@ const (
 	browseTab
 	filesTab
 	cleanupTab
-	markedTab
 	growthTab
 	chartsTab
 	diskTab
 	agentsTab
+	markedTab
 	findTab
 )
 
 const barTabs = 9
 
-var tuiTabs = [...]string{"Overview", "Browse", "Files", "Cleanup", "Queue", "Growth", "Charts", "Disk", "Agents", "Find"}
+var tuiTabs = [...]string{"Overview", "Browse", "Files", "Cleanup", "Growth", "Charts", "Disk", "Agents", "Queue", "Find"}
 var tuiSorts = []string{"Private", "Allocated", "Logical"}
 
 type tuiRow struct {

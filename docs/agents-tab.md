@@ -4,7 +4,7 @@ Coding agents keep session transcripts, worktrees, plugins, caches and VM images
 
 ## Behavior
 
-- Key `9`, the ninth slot in the tab bar, after Disk. Tab and Shift+Tab cycle all nine. The palette has "Go to Agents".
+- Key `8`, the eighth slot in the tab bar, after Disk and before Queue. Tab and Shift+Tab cycle all nine. The palette has "Go to Agents".
 - One row per agent folder found in the saved scan, labeled with the agent's name and its short path, largest allocation first. Folders missing from the scan are left out, so an agent that isn't installed, or a `--from` scan that doesn't reach the home folder, shows no row.
 - Columns: age of the newest change, allocated and private bytes.
 - The title counts the folders and sums their allocation. The folders are disjoint, so the sum counts nothing twice. It is not the Overview "Agent data" figure: `~/.codex/worktrees` counts as Git worktrees there, and the Claude app folder as app support.

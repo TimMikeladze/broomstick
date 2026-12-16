@@ -100,4 +100,4 @@ broomstick queue add --note "Xcode DerivedData, rebuilt on next build" "$HOME/Li
 Never delete, move or edit files yourself, and don't run `broomstick delete` or any of the cleanup commands above. Give the user the commands to run. When the Queue is ready, tell the user to confirm the deletion:
 
 1. Run `broomstick` (an open TUI picks the Queue up within a second).
-2. Press `5` for the Queue, review it, press `d`, type `delete` and press Enter.
+2. Press `9` for the Queue, review it, press `d`, type `delete` and press Enter.

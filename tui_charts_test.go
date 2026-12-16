@@ -54,7 +54,7 @@ func TestTUIChartsTab(t *testing.T) {
 	m := newTUI(context.Background(), report.Root, "", history)
 	m.Update(tuiLoaded{report: &report})
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	load := press(m, '7', "7")
+	load := press(m, '6', "6")
 	if m.tab != chartsTab || load == nil {
 		t.Fatalf("0 opened %s and scheduled history %v", tuiTabs[m.tab], load != nil)
 	}
@@ -91,7 +91,7 @@ func TestTUIChartsTab(t *testing.T) {
 	m.direct["/example"], m.direct["/example/dev"] = nil, nil
 	press(m, '2', "2")
 	press(m, tea.KeyEnter, "")
-	press(m, '7', "7")
+	press(m, '6', "6")
 	if m.textOffset != 0 || !strings.Contains(ansi.Strip(strings.Join(m.chartLines(), "\n")), "Folders in ~/dev") {
 		t.Fatalf("folder chart did not follow Browse to %s", m.path)
 	}

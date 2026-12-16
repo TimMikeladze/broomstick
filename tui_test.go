@@ -69,10 +69,10 @@ func TestTUITabOrderMatchesShortcuts(t *testing.T) {
 	m.Update(tuiLoaded{report: &scanReport{Root: "/example"}})
 	m.Update(tea.WindowSizeMsg{Width: 132, Height: 25})
 	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got,
-		"1 Overview  2 Browse  3 Files  4 Cleanup  5 Queue (0)  6 Growth  7 Charts  8 Disk  9 Agents") {
+		"1 Overview  2 Browse  3 Files  4 Cleanup  5 Growth  6 Charts  7 Disk  8 Agents  9 Queue (0)") {
 		t.Fatalf("tab order: %q", got)
 	}
-	for i, tab := range []tuiTab{overviewTab, browseTab, filesTab, cleanupTab, markedTab, growthTab, chartsTab, diskTab, agentsTab} {
+	for i, tab := range []tuiTab{overviewTab, browseTab, filesTab, cleanupTab, growthTab, chartsTab, diskTab, agentsTab, markedTab} {
 		key := rune('1' + i)
 		press(m, key, string(key))
 		if m.tab != tab {
@@ -81,7 +81,7 @@ func TestTUITabOrderMatchesShortcuts(t *testing.T) {
 	}
 	press(m, tea.KeyTab, "")
 	if m.tab != overviewTab {
-		t.Fatalf("Tab after Disk opened %s", tuiTabs[m.tab])
+		t.Fatalf("Tab after Queue opened %s", tuiTabs[m.tab])
 	}
 	// Find is a mode of Browse: it takes the Browse slot, and Tab moves on to Files.
 	press(m, 'f', "f")
@@ -95,7 +95,7 @@ func TestTUITabOrderMatchesShortcuts(t *testing.T) {
 	}
 	// At 80 columns every label still fits; narrower terminals keep digits.
 	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got, "8 Disk") {
+	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got, "7 Disk") {
 		t.Fatalf("80-column tabs: %q", got)
 	}
 	m.Update(tea.WindowSizeMsg{Width: 50, Height: 24})
@@ -162,7 +162,7 @@ func TestTUIGrowthBaselinePicker(t *testing.T) {
 	}
 	m := newTUI(context.Background(), report.Root, "", history)
 	m.Update(tuiLoaded{report: &report})
-	load := press(m, '6', "6")
+	load := press(m, '5', "5")
 	m.Update(load())
 	if m.delta == nil || m.delta.Allocated.Change != 100 {
 		t.Fatalf("default comparison: %+v", m.delta)
@@ -248,26 +248,26 @@ func TestTUIMarkIndicatorsAndPendingCount(t *testing.T) {
 	press(m, '2', "2")
 	finishTUICommand(m, press(m, tea.KeySpace, " "))
 	if got := ansi.Strip(m.render()); !strings.Contains(got, "[x] bundle/") ||
-		!strings.Contains(strings.Split(got, "\n")[1], "5 Queue (1") {
+		!strings.Contains(strings.Split(got, "\n")[1], "9 Queue (1") {
 		t.Errorf("marked folder or tab count missing:\n%s", got)
 	}
 
 	m.Update(tea.WindowSizeMsg{Width: 42, Height: 11})
 	press(m, '3', "3")
 	if got := ansi.Strip(m.render()); !strings.Contains(got, "[~] ~/bundle/archive") ||
-		!strings.Contains(got, "[ ] ~/keep") || !strings.Contains(got, "5(1)") {
+		!strings.Contains(got, "[ ] ~/keep") || !strings.Contains(got, "9(1)") {
 		t.Errorf("compact Files lost mark states or the count:\n%s", got)
 	}
 	if cmd := press(m, tea.KeySpace, ""); cmd != nil || !strings.Contains(m.status, "~/bundle") {
 		t.Errorf("attempt to unmark a covered file did not name its marked folder: %q", m.status)
 	}
 
-	press(m, '5', "5")
-	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got, "5 Queue (1") {
+	press(m, '9', "9")
+	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got, "9 Queue (1") {
 		t.Errorf("compact Pending Deletion tab hid the count: %q", got)
 	}
 	press(m, 'x', "x")
-	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got, "5 Queue (0)") {
+	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got, "9 Queue (0)") {
 		t.Errorf("tab count did not update after unmarking: %q", got)
 	}
 	press(m, '3', "3")
@@ -305,7 +305,7 @@ func TestTUIMarksAcrossFilteredViews(t *testing.T) {
 	press(m, '2', "2")
 	finishTUICommand(m, press(m, tea.KeySpace, " "))
 	m.Update(tuiLoaded{report: report})
-	press(m, '5', "5")
+	press(m, '9', "9")
 	if len(m.rows) != 6 {
 		t.Fatalf("marked rows: %+v", m.rows)
 	}
@@ -370,7 +370,7 @@ func TestTUIVMStorageCanBeRemovedWhenExplicitlySelected(t *testing.T) {
 		t.Fatal("Space did not queue the selected VM disk")
 	}
 
-	press(m, '5', "5")
+	press(m, '9', "9")
 	m.Update(tea.WindowSizeMsg{Width: 42, Height: 11})
 	press(m, 'd', "d")
 	if got := m.render(); !strings.Contains(got, "2 marked items") || !strings.Contains(got, "VM or container data") {
@@ -417,11 +417,11 @@ func TestTUIBulkDeleteKeepsFailedMarks(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 132, Height: 25})
 	press(m, '3', "3")
 	finishTUICommand(m, press(m, 'a', "a"))
-	press(m, '5', "5")
+	press(m, '9', "9")
 	press(m, '/', "/")
 	m.Update(tea.PasteMsg{Content: "~/REMOVE-"})
 	press(m, tea.KeyEnter, "")
-	if got := ansi.Strip(m.render()); !strings.Contains(got, "5 Queue (4") ||
+	if got := ansi.Strip(m.render()); !strings.Contains(got, "9 Queue (4") ||
 		!strings.Contains(got, "3 of 4 marked") || strings.Contains(got, "~/keep") {
 		t.Errorf("pending filter did not narrow the list while preserving the total:\n%s", got)
 	}
@@ -472,7 +472,7 @@ func TestTUIBulkDeleteKeepsFailedMarks(t *testing.T) {
 	if len(m.rows) != 1 || m.rows[0].item.Path != changed || !strings.Contains(m.rows[0].note, "changed") {
 		t.Fatalf("failed item and its reason were not kept: %+v", m.rows)
 	}
-	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got, "5 Queue (2") {
+	if got := ansi.Strip(strings.Split(m.render(), "\n")[1]); !strings.Contains(got, "9 Queue (2") {
 		t.Fatalf("Pending Deletion should count the failed and filtered-out marks: %q", got)
 	}
 	if refresh != nil || m.loading != "" {
@@ -513,7 +513,7 @@ func TestTUIDeleteWhileScanning(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 132, Height: 25})
 	press(m, '3', "3")
 	finishTUICommand(m, press(m, 'a', "a"))
-	press(m, '5', "5")
+	press(m, '9', "9")
 	m.scanning = true
 
 	press(m, 'D', "D")
@@ -689,7 +689,7 @@ func TestTUIQueueSelectsRowsToDeleteOrUnqueue(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 132, Height: 25})
 	press(m, '3', "3")
 	finishTUICommand(m, press(m, 'a', "a"))
-	press(m, '5', "5")
+	press(m, '9', "9")
 
 	// Space selects and moves down; rows are largest first: a, b, c, d.
 	press(m, tea.KeySpace, " ")

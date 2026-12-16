@@ -29,7 +29,7 @@ The skill reads the full report (`--top 500 --days 0 --min-mb 16`), scans big fo
 1. Runs `broomstick agent`, which reads the newest scan the TUI saved, or `broomstick agent --root "$HOME"` when there is none.
 2. Proposes cleanup options with exact paths, sizes and what to check first, then asks which ones you approve.
 3. Runs `broomstick queue add --note REASON PATH...` for the approved paths.
-4. Tells you to open `broomstick`, press `5`, then `d`, and type `delete`.
+4. Tells you to open `broomstick`, press `9`, then `d`, and type `delete`.
 
 An open TUI loads queue changes within a second. Items the agent queued show its note in the Queue list.
 

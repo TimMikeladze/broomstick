@@ -56,10 +56,10 @@ Overview shows how full the volume is, how much the cleanup candidates hold, wha
 | `2` | Browse folders with each one's share of its parent. Enter opens a folder and Backspace goes back. Press `t` to switch Browse to a treemap of the open folder, and back to the list. |
 | `f` | Find saved paths by words from the path or category. Results nest under the closest matching folder and start collapsed: Enter expands or collapses a row marked `▸`, and opens any other row. Backspace selects the parent row. |
 | `3` | See the largest files in the scan. |
-| `6` | Compare with an earlier scan. Press `b` to choose a baseline. |
-| `7` | See charts: volume use, a treemap you can open folders in with Enter or a click, categories, largest files, cleanup by action, category change, and free space across saved scans. |
-| `8` | See APFS volumes and snapshots, deleted files still held open, and the paths the scan couldn't read. |
-| `9` | See how much space coding agents use: `~/.claude`, `~/.codex`, the Claude app, Cursor, Gemini CLI and others. Enter opens a folder in Browse. |
+| `5` | Compare with an earlier scan. Press `b` to choose a baseline. |
+| `6` | See charts: volume use, a treemap you can open folders in with Enter or a click, categories, largest files, cleanup by action, category change, and free space across saved scans. |
+| `7` | See APFS volumes and snapshots, deleted files still held open, and the paths the scan couldn't read. |
+| `8` | See how much space coding agents use: `~/.claude`, `~/.codex`, the Claude app, Cursor, Gemini CLI and others. Enter opens a folder in Browse. |
 | `y` / `O` | Copy the selected path, or reveal it in Finder. |
 | `:` | Search every command by name. |
 
@@ -73,7 +73,7 @@ If you see access errors for folders you need, press `F` to open **System Settin
 
 ## Review cleanup
 
-Press `4` for cleanup candidates last modified at least seven days ago, with their cleanup action and age. Press `o` there to include newer items. Press Space to mark items and `5` to review the Queue, or press `d` on an item to queue it and open the list. The Queue tab shows the number of marked paths and their size. Press `/` to filter the list. In the Queue, Space selects rows and `a` selects all of them. `d` previews deleting the selected rows, or every matching row when none are selected; `D` previews every matching row whatever is selected. Type `delete` and press Enter to remove them permanently. `x` takes the selected rows, or the one under the cursor, out of the Queue without deleting anything. See the [bulk cleanup guide](docs/bulk-cleanup.md) for batch marking.
+Press `4` for cleanup candidates last modified at least seven days ago, with their cleanup action and age. Press `o` there to include newer items. Press Space to mark items and `9` to review the Queue, or press `d` on an item to queue it and open the list. The Queue tab shows the number of marked paths and their size. Press `/` to filter the list. In the Queue, Space selects rows and `a` selects all of them. `d` previews deleting the selected rows, or every matching row when none are selected; `D` previews every matching row whatever is selected. Type `delete` and press Enter to remove them permanently. `x` takes the selected rows, or the one under the cursor, out of the Queue without deleting anything. See the [bulk cleanup guide](docs/bulk-cleanup.md) for batch marking.
 
 ![Queue showing marked paths, their sizes, and the deletion preview shortcut](docs/screenshots/queue.png)
 
@@ -105,7 +105,7 @@ Or from Broomstick itself, which writes `~/.claude/skills/broomstick/SKILL.md` a
 broomstick skill install
 ```
 
-Then say "use broomstick" in a new session. The agent reads the full `broomstick agent` report, scans big folders that have no cleanup candidates, checks for running builds and unpushed worktrees, then lists everything it would queue by group with paths and sizes and asks which you approve. It adds those with `broomstick queue add`, and you delete them in the TUI: press `5`, then `d`, and type `delete`. The agent never deletes anything. See [agent mode](docs/agent-mode.md) for the report format and sandbox settings.
+Then say "use broomstick" in a new session. The agent reads the full `broomstick agent` report, scans big folders that have no cleanup candidates, checks for running builds and unpushed worktrees, then lists everything it would queue by group with paths and sizes and asks which you approve. It adds those with `broomstick queue add`, and you delete them in the TUI: press `9`, then `d`, and type `delete`. The agent never deletes anything. See [agent mode](docs/agent-mode.md) for the report format and sandbox settings.
 
 ## Uninstall
 

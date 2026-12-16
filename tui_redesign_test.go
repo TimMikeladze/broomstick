@@ -62,7 +62,7 @@ func TestTUIInspectorExplainsSelection(t *testing.T) {
 		t.Fatal("Space did not mark the candidate")
 	}
 	got = ansi.Strip(m.render())
-	if !strings.Contains(got, "5 Queue (1 · 600 B)") || !strings.Contains(got, "1 marked · 600 B queued") {
+	if !strings.Contains(got, "9 Queue (1 · 600 B)") || !strings.Contains(got, "1 marked · 600 B queued") {
 		t.Errorf("queue size missing from the tab or toast:\n%s", got)
 	}
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
@@ -104,7 +104,7 @@ func TestTUIRescanKeepsPlaceAndKeyboard(t *testing.T) {
 		t.Fatalf("Backspace was blocked during the scan: %s", m.path)
 	}
 	press(m, tea.KeyEnter, "")
-	press(m, '5', "5")
+	press(m, '9', "9")
 	press(m, 'd', "d")
 	if m.pendingRemoval != nil {
 		t.Fatal("deletion preview opened during a scan")
@@ -150,7 +150,7 @@ func TestTUIDiskKeepsCoverageWhenShort(t *testing.T) {
 	m.diagnostics = &doctorReport{Container: &apfsContainer{ContainerReference: "disk3",
 		Volumes: []apfsVolume{{Name: "Data"}, {Name: "System"}, {Name: "Preboot"}, {Name: "VM"}}}}
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 16})
-	press(m, '8', "8")
+	press(m, '7', "7")
 	if got := ansi.Strip(m.render()); !strings.Contains(got, "Scan coverage · 2 issues") || !strings.Contains(got, "Full Disk Access") {
 		t.Fatalf("Disk dropped the coverage heading:\n%s", got)
 	}

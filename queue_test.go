@@ -69,7 +69,7 @@ func TestTUIQueueFollowsQueueFile(t *testing.T) {
 	if entries, _ := loadQueue(m.history); len(entries) != 1 {
 		t.Fatalf("missing path stayed in queue.json: %+v", entries)
 	}
-	press(m, '5', "5")
+	press(m, '9', "9")
 	if got := ansi.Strip(m.render()); !strings.Contains(got, "agent: rebuildable") {
 		t.Errorf("Queue tab missing the queue note:\n%s", got)
 	}

@@ -12,11 +12,11 @@ Nine tabs, the first eight in the order of a cleanup session. The bar fits 80 co
 | `2` | Browse | Folders with a share-of-parent bar, or a treemap with `t`. `f` searches every saved path from here (Find), shown as a collapsed tree |
 | `3` | Files | Largest files with age |
 | `4` | Cleanup | Candidates with action and age columns, reclaimable total in the title |
-| `5` | Queue | Paths marked for deletion with count and size in the title, tab label and confirmation |
-| `6` | Growth | Directory changes since a baseline, colored by direction |
-| `7` | Charts | Unchanged charts; the treemap is restyled in [Treemap polish](treemap-polish.md) |
-| `8` | Disk | APFS volumes, snapshots and open unlinked files above the scan issues table |
-| `9` | Agents | Folders kept by coding agents, largest first (see [Agents tab](agents-tab.md)) |
+| `5` | Growth | Directory changes since a baseline, colored by direction |
+| `6` | Charts | Unchanged charts; the treemap is restyled in [Treemap polish](treemap-polish.md) |
+| `7` | Disk | APFS volumes, snapshots and open unlinked files above the scan issues table |
+| `8` | Agents | Folders kept by coding agents, largest first (see [Agents tab](agents-tab.md)) |
+| `9` | Queue | Paths marked for deletion with count and size in the title, tab label and confirmation |
 
 `f` opens Find, `c` Charts and `i` Disk. Find is highlighted under Browse in the tab bar. Tab and Shift+Tab cycle the nine tabs. Left and Right stay ignored (see 89dd640).
 

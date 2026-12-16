@@ -29,7 +29,7 @@ func agentsFixture(t *testing.T) (*tuiModel, string) {
 
 func TestTUIAgentsListsAgentFolders(t *testing.T) {
 	m, claude := agentsFixture(t)
-	press(m, '9', "9")
+	press(m, '8', "8")
 	if m.tab != agentsTab {
 		t.Fatalf("9 opened %s", tuiTabs[m.tab])
 	}
@@ -93,7 +93,7 @@ func TestTUITabBarFitsNineLabels(t *testing.T) {
 	for _, tc := range []struct {
 		queued, width int
 		label         string
-	}{{0, 80, "5 Queue"}, {3, 80, "5 Queue"}, {3, 82, "5 Queue 3"}, {99, 83, "5 Queue 99"}} {
+	}{{0, 80, "9 Queue"}, {3, 80, "9 Queue"}, {3, 82, "9 Queue 3"}, {99, 83, "9 Queue 99"}} {
 		m.Update(tea.WindowSizeMsg{Width: tc.width, Height: 24})
 		m.marked = make(map[string]tuiRemovalTarget)
 		for i := range tc.queued {
@@ -101,7 +101,7 @@ func TestTUITabBarFitsNineLabels(t *testing.T) {
 			m.marked[path] = tuiRemovalTarget{path: path, size: bytesUsed{Allocated: 1}}
 		}
 		bar := ansi.Strip(strings.Split(m.render(), "\n")[1])
-		if !strings.Contains(bar, "1 Overview") || !strings.Contains(bar, "9 Agents") || !strings.Contains(bar, tc.label) {
+		if !strings.Contains(bar, "1 Overview") || !strings.Contains(bar, "8 Agents") || !strings.Contains(bar, tc.label) {
 			t.Errorf("%d queued at %d columns: bar dropped labels: %q", tc.queued, tc.width, bar)
 		}
 		if ansi.StringWidth(bar) >= tc.width {

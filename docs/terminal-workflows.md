@@ -26,11 +26,11 @@ At 100 columns and wider, the right third of the screen describes the selected r
 
 ## Disk
 
-`8` or `i` opens Disk. The top lists the APFS container, each volume's allocation and snapshot count, and deleted files that are still held open, read in the background with `diskutil` and `lsof`. Below them, the table lists the scan issues recorded in the report. `F` opens the Full Disk Access pane in System Settings.
+`7` or `i` opens Disk. The top lists the APFS container, each volume's allocation and snapshot count, and deleted files that are still held open, read in the background with `diskutil` and `lsof`. Below them, the table lists the scan issues recorded in the report. `F` opens the Full Disk Access pane in System Settings.
 
 ## Agents
 
-`9` lists the folders coding agents keep in the home folder, such as `~/.claude`, `~/.codex` and the Claude app's support folder, largest first, with the total in the title. Enter opens a folder in Browse, where its subfolders can be marked. Rows in Agents can't be marked. See [Agents tab](agents-tab.md) for the folders it looks for.
+`8` lists the folders coding agents keep in the home folder, such as `~/.claude`, `~/.codex` and the Claude app's support folder, largest first, with the total in the title. Enter opens a folder in Browse, where its subfolders can be marked. Rows in Agents can't be marked. See [Agents tab](agents-tab.md) for the folders it looks for.
 
 ## Item actions
 
@@ -38,7 +38,7 @@ At 100 columns and wider, the right third of the screen describes the selected r
 
 ## Charts
 
-`7` or `c` opens Charts, a scrollable page of bar charts drawn from the current scan. It shows volume use, a treemap of the folder open in Browse, categories by allocation, the largest files, cleanup candidates grouped by action in private bytes, category change since the Growth baseline, and free space and scanned allocation across compatible saved scans. The treemap draws each subfolder as a box whose area follows its allocation, with that folder's own subfolders nested inside when the box has room. A folder that is at least 90% one subfolder shows as one box, such as `Users/tim/`. Up to thirteen folders get their own color; folders under 1%, past the thirteenth or too thin for a label fold into "Other". Nested boxes smaller than 16 cells, or too thin to label, fold into "Rest". Folder sizes include their children, so the treemap adds a box for files and folders below the scan's size floor. Paths deleted from the Queue drop out of the charts the same way they drop out of the tables.
+`6` or `c` opens Charts, a scrollable page of bar charts drawn from the current scan. It shows volume use, a treemap of the folder open in Browse, categories by allocation, the largest files, cleanup candidates grouped by action in private bytes, category change since the Growth baseline, and free space and scanned allocation across compatible saved scans. The treemap draws each subfolder as a box whose area follows its allocation, with that folder's own subfolders nested inside when the box has room. A folder that is at least 90% one subfolder shows as one box, such as `Users/tim/`. Up to thirteen folders get their own color; folders under 1%, past the thirteenth or too thin for a label fold into "Other". Nested boxes smaller than 16 cells, or too thin to label, fold into "Rest". Folder sizes include their children, so the treemap adds a box for files and folders below the scan's size floor. Paths deleted from the Queue drop out of the charts the same way they drop out of the tables.
 
 Boxes are separated by gutters rather than rules: the terminal background between top-level boxes and a dark shade of the folder's hue inside them. A folder with nested boxes gets a header row with its name, size and share of the open folder. Nested boxes shift the folder's hue a little each, so neighbors differ, and "Rest" is the hue faded toward gray. Every fill keeps white text at WCAG AA contrast. On a 256-color terminal the shades are picked from the colors it can show, so touching boxes never round to the same color. A size that doesn't fit shortens to `3.5 GB` or `3.5G`. The selected box gets a solid header and a frame. In a terminal without color (`NO_COLOR`), gutters fall back to box-drawing rules and the selected header shows in reverse video.
 
