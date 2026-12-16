@@ -455,8 +455,8 @@ func TestTUIBulkDeleteKeepsFailedMarks(t *testing.T) {
 		t.Errorf("keys were ignored while deleting: cursor %d", m.cursor)
 	}
 	press(m, 'k', "k")
-	if press(m, 'r', "r") != nil || press(m, 'd', "d") != nil || m.pendingRemoval != nil {
-		t.Error("a rescan or second deletion started while deleting")
+	if press(m, 'd', "d") != nil || m.pendingRemoval != nil {
+		t.Error("a second deletion started while deleting")
 	}
 	_, refresh := m.Update(batch())
 	for _, path := range []string{first, last} {
@@ -492,6 +492,58 @@ func TestTUIBulkDeleteKeepsFailedMarks(t *testing.T) {
 	press(m, tea.KeyEscape, "")
 	if _, ok := m.marked[keep]; !ok || len(m.rows) != 2 {
 		t.Fatalf("clearing the filter should reveal the remaining queued item: %+v", m.rows)
+	}
+}
+
+func TestTUIDeleteWhileScanning(t *testing.T) {
+	home, err := canonicalDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := filepath.Join(home, "a"), filepath.Join(home, "b")
+	writeTestFile(t, a, 1)
+	writeTestFile(t, b, 1)
+	size := bytesUsed{Allocated: 100, Private: 100}
+	load := func(total int64, files ...item) tuiLoaded {
+		return tuiLoaded{report: &scanReport{Root: home, Home: home,
+			Total: bytesUsed{Allocated: total, Private: total}, Files: files}}
+	}
+	m := newTUI(context.Background(), home, "", t.TempDir())
+	m.Update(load(1000, item{Path: a, Size: size}, item{Path: b, Size: size}))
+	m.Update(tea.WindowSizeMsg{Width: 132, Height: 25})
+	press(m, '3', "3")
+	finishTUICommand(m, press(m, 'a', "a"))
+	press(m, '5', "5")
+	m.scanning = true
+
+	press(m, 'D', "D")
+	for _, r := range "delete" {
+		press(m, r, string(r))
+	}
+	batch := press(m, tea.KeyEnter, "")
+	if batch == nil {
+		t.Fatalf("deletion did not start during a scan: %q", m.status)
+	}
+	m.Update(batch())
+	if _, err := os.Stat(a); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a still present: %v", err)
+	}
+	// The loaded report predates the deletion, so both sizes come off.
+	if m.report.Total.Allocated != 800 || len(m.marked) != 0 {
+		t.Fatalf("total %d, %d marked", m.report.Total.Allocated, len(m.marked))
+	}
+
+	// The scan listed a, so it counted it; b may or may not have been counted.
+	m.Update(load(900, item{Path: a, Size: size}))
+	if m.report.Total.Allocated != 800 || coveringPath(m.removed, a) == "" || coveringPath(m.removed, b) == "" {
+		t.Fatalf("scan that overlapped the deletion: total %d, removed %v", m.report.Total.Allocated, m.removed)
+	}
+	if !strings.Contains(m.status, "r rescans") || len(m.removedDuringScan) != 0 {
+		t.Fatalf("status %q, pending %d", m.status, len(m.removedDuringScan))
+	}
+	press(m, '3', "3")
+	if strings.Contains(ansi.Strip(m.render()), "~/a") {
+		t.Fatal("deleted file came back with the scan")
 	}
 }
 

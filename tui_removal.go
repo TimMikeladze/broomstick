@@ -357,10 +357,11 @@ func (m *tuiModel) removalKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	m.pendingRemoval = nil
-	// Deletion runs in the background. Browsing and marking keep working; a
-	// second deletion and rescans wait until this one reports back.
+	// Deletion runs in the background, alongside a scan when one is running.
+	// Browsing and marking keep working; a second deletion waits until this
+	// one reports back.
 	ctx, cancel := context.WithCancel(m.ctx)
-	m.cancelRemoval = cancel
+	m.cancelRemoval, m.removalStarted = cancel, time.Now()
 	m.removalDone, m.removalTotal = &atomic.Int64{}, len(pending.targets)
 	home, root, done := m.report.Home, m.root, m.removalDone
 	return func() tea.Msg { return removeTargets(ctx, pending, home, root, done) }
@@ -393,9 +394,6 @@ func removeTargets(ctx context.Context, pending *tuiRemoval, home, root string, 
 func (m *tuiModel) applyRemovals(msg tuiRemoved) {
 	m.cancelRemoval()
 	m.cancelRemoval, m.removalDone, m.removalTotal = nil, nil, 0
-	if m.removed == nil {
-		m.removed = make(map[string]struct{})
-	}
 	var succeeded, failed int
 	var freed int64
 	var removed []tuiRemovalTarget
@@ -410,11 +408,15 @@ func (m *tuiModel) applyRemovals(msg tuiRemoved) {
 		} else {
 			succeeded++
 			freed += entry.target.size.Allocated
-			m.removed[path] = struct{}{}
 			removed = append(removed, entry.target)
 		}
 	}
-	m.subtractRemoved(removed)
+	// A report that arrived after this deletion began came from a scan that
+	// overlapped it.
+	unsure := m.hideRemoved(removed, !m.reportAt.Before(m.removalStarted))
+	if m.scanning {
+		m.removedDuringScan = append(m.removedDuringScan, removed...)
+	}
 	for path := range m.marked {
 		if coveringPath(m.removed, path) != "" {
 			delete(m.marked, path)
@@ -432,7 +434,38 @@ func (m *tuiModel) applyRemovals(msg tuiRemoved) {
 	if msg.stopped {
 		status += " · stopped"
 	}
+	if unsure {
+		status += " · r rescans for exact totals"
+	}
 	m.setStatus(kind, status)
+}
+
+// hideRemoved takes deleted paths out of every view and their sizes off the
+// report. With overlapped set the report came from a scan that ran during the
+// deletion, so only paths the report lists are subtracted: a listed path was
+// counted, an unlisted one may or may not have been. It reports whether any
+// size was left in place.
+func (m *tuiModel) hideRemoved(removed []tuiRemovalTarget, overlapped bool) (unsure bool) {
+	if m.removed == nil {
+		m.removed = make(map[string]struct{})
+	}
+	for _, target := range removed {
+		m.removed[target.path] = struct{}{}
+	}
+	if overlapped && m.report != nil {
+		listed := make(map[string]bool)
+		for _, list := range [][]item{m.report.Dirs, m.report.Files, m.report.LogicalFiles} {
+			for _, it := range list {
+				listed[localRemovalPath(it.Path)] = true
+			}
+		}
+		removed = slices.DeleteFunc(slices.Clone(removed), func(target tuiRemovalTarget) bool {
+			unsure = unsure || !listed[target.path]
+			return !listed[target.path]
+		})
+	}
+	m.subtractRemoved(removed)
+	return unsure
 }
 
 func (m *tuiModel) subtractRemoved(removed []tuiRemovalTarget) {

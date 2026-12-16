@@ -81,13 +81,20 @@ type tuiModel struct {
 	scanBaseline                              int64
 	marked                                    map[string]tuiRemovalTarget
 	// picked holds the Queue rows selected with Space, for d and x.
-	picked                         map[string]struct{}
-	queueMod                       time.Time
-	pendingRemoval                 *tuiRemoval
-	cancelRemoval                  context.CancelFunc
-	removalDone                    *atomic.Int64
-	removalTotal                   int
-	removed                        map[string]struct{}
+	picked         map[string]struct{}
+	queueMod       time.Time
+	pendingRemoval *tuiRemoval
+	cancelRemoval  context.CancelFunc
+	removalDone    *atomic.Int64
+	removalTotal   int
+	removed        map[string]struct{}
+	// reportAt is when the loaded report arrived and removalStarted when the
+	// running deletion began. A report that arrived first cannot have seen
+	// the deletion, so its sizes come off exactly.
+	reportAt, removalStarted time.Time
+	// removedDuringScan holds deletions that finished while a scan ran. The
+	// scan may have counted them, so they are taken off its report too.
+	removedDuringScan              []tuiRemovalTarget
 	freeAfterRemoval               *int64
 	delta                          *scanDelta
 	diagnostics                    *doctorReport
@@ -425,9 +432,16 @@ func (m *tuiModel) applyLoaded(msg tuiLoaded) tea.Cmd {
 	}
 	m.delta, m.growthLoaded, m.baselines, m.baselinePath = nil, false, nil, ""
 	m.removed, m.freeAfterRemoval = nil, nil
+	m.reportAt = time.Now()
 	m.cursor, m.offset, m.textOffset = 0, 0, 0
 	if rescan && msg.err == nil {
 		m.setStatus(statusGood, "Scan saved · "+humanBytes(msg.report.Total.Allocated)+" in "+thousands(msg.report.Entries)+" entries")
+	}
+	if len(m.removedDuringScan) > 0 {
+		if m.hideRemoved(m.removedDuringScan, true) {
+			m.setStatus(statusInfo, "Scan saved · it ran during a deletion · r rescans for exact totals")
+		}
+		m.removedDuringScan = nil
 	}
 	var reopen tea.Cmd
 	if rescan && keepPath != m.root && m.index[filepath.Dir(keepPath)] != nil &&
@@ -577,9 +591,6 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	case "r":
 		switch {
-		case m.cancelRemoval != nil:
-			m.setStatus(statusInfo, "Deletion in progress · Ctrl+C stops")
-			return nil
 		case m.scanning:
 			m.setStatus(statusInfo, "A scan is already running")
 			return nil
@@ -657,8 +668,6 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		switch {
 		case m.tab == markedTab && m.cancelRemoval != nil:
 			m.setStatus(statusInfo, "Deletion in progress · Ctrl+C stops")
-		case m.tab == markedTab && m.scanning:
-			m.setStatus(statusInfo, "Wait for the scan to finish, then preview deletion")
 		case m.tab == markedTab:
 			m.confirmDeletion(true)
 		case m.canMark():
@@ -669,8 +678,6 @@ func (m *tuiModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		case m.tab != markedTab:
 		case m.cancelRemoval != nil:
 			m.setStatus(statusInfo, "Deletion in progress · Ctrl+C stops")
-		case m.scanning:
-			m.setStatus(statusInfo, "Wait for the scan to finish, then preview deletion")
 		default:
 			m.confirmDeletion(false)
 		}
