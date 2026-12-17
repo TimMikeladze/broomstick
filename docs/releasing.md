@@ -21,7 +21,8 @@ The shared Homebrew tap keeps the Broomstick formula in `Formula/broomstick.rb`.
                MACOSX_DEPLOYMENT_TARGET=13.0 go build -trimpath -ldflags="-s -w" -o "$dir/broomstick" .
            codesign --force --sign - "$dir/broomstick"
            codesign --verify --strict "$dir/broomstick"
-           COPYFILE_DISABLE=1 tar -czf "$out/broomstick-$tag-macos-$mac_arch.tar.gz" -C "$dir" broomstick
+           cp LICENSE "$dir/"
+           COPYFILE_DISABLE=1 tar -czf "$out/broomstick-$tag-macos-$mac_arch.tar.gz" -C "$dir" broomstick LICENSE
        done
        cd "$out"
        shasum -a 256 "broomstick-$tag-macos-arm64.tar.gz" "broomstick-$tag-macos-x86_64.tar.gz" > SHA256SUMS
@@ -29,7 +30,7 @@ The shared Homebrew tap keeps the Broomstick formula in `Formula/broomstick.rb`.
    )
    ```
 
-   Run `--help` and a scan of a small directory with both binaries before publishing. The Intel binary runs under Rosetta on Apple silicon.
+   Each archive holds the binary and `LICENSE`. Homebrew installs `LICENSE` into the keg on its own. Run `--help` and a scan of a small directory with both binaries before publishing. The Intel binary runs under Rosetta on Apple silicon.
 
 2. Publish the two archives and their checksum file.
 
