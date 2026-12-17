@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -36,17 +37,47 @@ func TestDeleteFailureRestoresItem(t *testing.T) {
 	if entries, _ := os.ReadDir(home); len(entries) != 1 {
 		t.Fatalf("staging left behind: %v", entries)
 	}
-	if _, err := os.Stat(filepath.Join(history, deletingName)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("journal left behind: %v", err)
+	if entries, _ := os.ReadDir(filepath.Join(history, stagingDir)); len(entries) != 0 {
+		t.Fatalf("stage left behind: %v", entries)
 	}
 }
 
 func TestRecoverDeletionAfterKill(t *testing.T) {
 	home, history := t.TempDir(), t.TempDir()
 	path := filepath.Join(home, "cache")
+	stage := filepath.Join(history, stagingDir, "123")
+	writeTestFile(t, filepath.Join(stage, stagedName, "left"), 1)
+	if err := os.WriteFile(filepath.Join(stage, stageJournal), []byte(path), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A deletion still running in this process holds its journal lock.
+	busy, journal, err := newStage(history, filepath.Join(home, "busy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer journal.Close()
+	writeTestFile(t, filepath.Join(busy, stagedName, "file"), 1)
+	if err := recoverDeletion(history); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(path, "left")); err != nil {
+		t.Fatalf("remainder not restored: %v", err)
+	}
+	if _, err := os.Stat(stage); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stage left behind: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(busy, stagedName, "file")); err != nil {
+		t.Fatalf("recovery touched a running deletion: %v", err)
+	}
+}
+
+func TestRecoverLegacyDeletionBesideItem(t *testing.T) {
+	home, history := t.TempDir(), t.TempDir()
+	path := filepath.Join(home, "cache")
 	stage := filepath.Join(home, stagePrefix+"123")
 	writeTestFile(t, filepath.Join(stage, stagedName, "left"), 1)
-	if err := writeDeletionJournal(history, path, stage); err != nil {
+	data, _ := json.Marshal(deletionJournal{path, stage})
+	if err := os.WriteFile(filepath.Join(history, deletingName), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := recoverDeletion(history); err != nil {

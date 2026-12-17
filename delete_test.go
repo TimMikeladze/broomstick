@@ -20,11 +20,12 @@ func TestDeleteTreeKeepsSymlinkTarget(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(tree, "link")); err != nil {
 		t.Fatal(err)
 	}
+	history := t.TempDir()
 	_, info, err := deletionTarget(tree, home)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := deleteConfirmed(context.Background(), tree, home, "", info); err != nil {
+	if err := deleteConfirmed(context.Background(), tree, home, history, info); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(tree); !errors.Is(err, os.ErrNotExist) {
@@ -35,7 +36,10 @@ func TestDeleteTreeKeepsSymlinkTarget(t *testing.T) {
 	}
 	entries, err := os.ReadDir(home)
 	if err != nil || len(entries) != 1 {
-		t.Fatalf("staging left behind: %v, %v", entries, err)
+		t.Fatalf("staging left beside the item: %v, %v", entries, err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(history, stagingDir)); len(entries) != 0 {
+		t.Fatalf("stage left in history: %v", entries)
 	}
 }
 

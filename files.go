@@ -3,15 +3,17 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
-// deletingName records the staging folder of the deletion in progress, so a
-// killed process can put the item back on the next run.
+// deletingName is the journal older versions kept for the one deletion in
+// progress, with its staging folder beside the item.
 const deletingName = "deleting.json"
 
 type deletionJournal struct {
@@ -19,32 +21,65 @@ type deletionJournal struct {
 	Stage string `json:"stage"`
 }
 
-func writeDeletionJournal(history, path, stage string) error {
-	if history == "" {
-		return nil
+// recoverDeletion finishes deletions whose process was killed: what is left
+// of each item moves back to its original name and its staging folder goes.
+// Stages still locked by a running deletion are left alone. When the
+// original name is taken again the remainder stays staged and the error
+// names it.
+func recoverDeletion(history string) error {
+	errs := []error{recoverLegacyDeletion(history)}
+	root := filepath.Join(history, stagingDir)
+	entries, _ := os.ReadDir(root)
+	for _, e := range entries {
+		if e.IsDir() {
+			errs = append(errs, recoverStage(filepath.Join(root, e.Name())))
+		}
 	}
-	if err := os.MkdirAll(history, 0o700); err != nil {
-		return err
+	_ = os.Remove(root)
+	return errors.Join(errs...)
+}
+
+func recoverStage(stagePath string) error {
+	remainder := filepath.Join(stagePath, stagedName)
+	journal, err := os.OpenFile(filepath.Join(stagePath, stageJournal), os.O_RDWR, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		// Killed before the journal was written, so the item never moved.
+		if _, statErr := os.Lstat(remainder); errors.Is(statErr, os.ErrNotExist) {
+			_ = os.Remove(stagePath)
+			return nil
+		}
+		return errors.New("an interrupted deletion left an item with no recorded path at " + remainder)
 	}
-	data, err := json.Marshal(deletionJournal{path, stage})
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(history, deletingName), data, 0o600)
-}
-
-func clearDeletionJournal(history string) {
-	if history != "" {
-		_ = os.Remove(filepath.Join(history, deletingName))
+	defer journal.Close()
+	if err := syscall.Flock(int(journal.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return nil
 	}
+	data, err := io.ReadAll(journal)
+	if err != nil {
+		return err
+	}
+	path := string(data)
+	if _, err := os.Lstat(remainder); err == nil {
+		if !filepath.IsAbs(path) {
+			return errors.New("an interrupted deletion left an item with no recorded path at " + remainder)
+		}
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			return errors.New("an interrupted deletion left its remainder at " + remainder)
+		}
+		if err := os.Rename(remainder, path); err != nil {
+			return err
+		}
+	}
+	dropStage(stagePath)
+	return nil
 }
 
-// recoverDeletion finishes after a deletion whose process was killed: what is
-// left of the item moves back to its original name and the staging folder
-// goes. When the original name is taken again the remainder stays staged and
-// the error names it.
-func recoverDeletion(history string) error {
-	data, err := os.ReadFile(filepath.Join(history, deletingName))
+func recoverLegacyDeletion(history string) error {
+	journalPath := filepath.Join(history, deletingName)
+	data, err := os.ReadFile(journalPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -54,7 +89,7 @@ func recoverDeletion(history string) error {
 	var j deletionJournal
 	if json.Unmarshal(data, &j) != nil || j.Path == "" || filepath.Dir(j.Stage) != filepath.Dir(j.Path) ||
 		!strings.HasPrefix(filepath.Base(j.Stage), stagePrefix) {
-		clearDeletionJournal(history)
+		_ = os.Remove(journalPath)
 		return nil
 	}
 	remainder := filepath.Join(j.Stage, stagedName)
@@ -67,7 +102,7 @@ func recoverDeletion(history string) error {
 		}
 	}
 	_ = os.Remove(j.Stage)
-	clearDeletionJournal(history)
+	_ = os.Remove(journalPath)
 	return nil
 }
 
