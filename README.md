@@ -118,3 +118,7 @@ brew uninstall broomstick
 rm -rf ~/Library/Application\ Support/broomstick
 rm -rf ~/.claude/skills/broomstick ~/.agents/skills/broomstick
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
