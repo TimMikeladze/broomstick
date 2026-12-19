@@ -1,6 +1,6 @@
 # <img src="logo/broomstick.svg" width="560" alt="Broomstick">
 
-Find what's using disk space on your Mac. Browse it in the terminal or ask Claude Code or Codex to check which files you can rebuild. Your agent can queue the paths you approve. You review them in Broomstick before deleting anything.
+See what's taking up space on your Mac. Compare scans in the terminal or ask your agents to find files to delete and queue them for your approval.
 
 [Install Broomstick](#get-started) · [Use Claude Code or Codex](#use-claude-code-or-codex) · [Get a JSON report](docs/agent-mode.md#use-the-json-report-from-another-agent)
 
