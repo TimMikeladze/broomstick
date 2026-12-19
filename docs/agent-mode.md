@@ -1,39 +1,51 @@
-# Agent mode
+# Use Broomstick with Claude Code or Codex
 
-Claude Code or Codex can review disk usage with Broomstick, propose what to delete, and put the items you approve in the Queue. You confirm the deletion in the TUI. The agent never deletes anything.
+The [Broomstick skill](../skills/broomstick/SKILL.md) asks your agent to check what is using space, show the paths and estimated savings, and ask before adding anything to the Queue. You review the Queue in Broomstick and confirm any permanent deletion there.
 
 ## Install the skill
 
-```sh
-npx skills add TimMikeladze/broomstick -g -y
-```
-
-The [skills.sh](https://skills.sh) CLI reads `skills/broomstick/SKILL.md` from this repository and installs it to `~/.agents/skills`, where Codex and other agents read skills, with a symlink in `~/.claude/skills` for Claude Code. `-y` installs for every agent it detects without asking; pass `-a claude-code -a codex` to pick. Drop `-g` to install into the current project. `npx skills update` pulls later versions.
-
-The agent installs Broomstick with `brew install timmikeladze/tap/broomstick` when it isn't on PATH, and scans `$HOME` when there's no saved scan yet. Claude Code asks before running `brew`.
-
-The same file is embedded in the binary, so this works without Node:
+If you already have Broomstick, run just the second command.
 
 ```sh
+brew install timmikeladze/tap/broomstick
 broomstick skill install
 ```
 
-This writes `~/.claude/skills/broomstick/SKILL.md` and `~/.agents/skills/broomstick/SKILL.md`. `broomstick skill` prints it without installing. Run `skill install` again after upgrading Broomstick to pick up changes. Start a new Claude Code or Codex session and say "use broomstick".
+The installer writes the skill bundled with your version of Broomstick to `~/.claude/skills/broomstick/SKILL.md` and `~/.agents/skills/broomstick/SKILL.md`. Run `broomstick skill` to read it. After a Homebrew upgrade, rerun `broomstick skill install` to replace those copies.
 
-The skill pre-approves `broomstick agent`, `broomstick queue` and the read-only checks it runs (`jq`, `du`, `ls`, `pgrep`, `lsof`, `git -C`, `xcrun simctl list`, `docker system df`, `tmutil listlocalsnapshots`) in Claude Code, so those run without a permission prompt. Any other command still asks.
+Alternatively, install the skill from GitHub with [skills.sh](https://skills.sh). This command targets Claude Code and Codex. Omit the two `-a` options to install for all detected agents.
 
-The skill reads the full report (`--top 500 --days 0 --min-mb 16`), scans big folders that have no candidates, and checks for running builds and unpushed worktrees before it asks. It never runs cleanup commands such as `docker system prune` or `git worktree remove`; it gives them to you.
+```sh
+npx skills add TimMikeladze/broomstick -g -a claude-code -a codex -y
+```
 
-## What the agent does
+The skill tells the agent to install Broomstick with Homebrew if it is missing. Your agent may ask for permission to run commands.
 
-1. Runs `broomstick agent`, which reads the newest scan the TUI saved, or `broomstick agent --root "$HOME"` when there is none.
-2. Proposes cleanup options with exact paths, sizes and what to check first, then asks which ones you approve.
-3. Runs `broomstick queue add --note REASON PATH...` for the approved paths.
-4. Tells you to open `broomstick`, press `9`, then `d`, and type `delete`.
+## Review disk usage
 
-An open TUI loads queue changes within a second. Items the agent queued show its note in the Queue list.
+Start a new agent session. For a report without any Queue changes, try this prompt.
 
-## Report
+> Use Broomstick to find out what is taking up space on my Mac. Show the largest folders, what I could rebuild, and what is still in use. Leave the Queue alone.
+
+For a review of one project, give the agent the folder to scan.
+
+> Use Broomstick to check only the current project for old build outputs. Show each path, its size and the last change. Ask me before queueing anything.
+
+The skill tells the agent to check for active builds and unpublished work in Git worktrees. For items that need their own tools, such as simulator runtimes, the agent gives you the cleanup command to review.
+
+To see how much disk space the coding tools themselves use, press `8` in Broomstick to open the [Agents tab](agents-tab.md). It works without the skill.
+
+## Review approved paths
+
+The agent runs `broomstick queue add --note REASON PATH...` for the paths you approve. An open Broomstick window picks up changes within a second. Items you queued earlier can still be in the list.
+
+1. Run `broomstick` and press `9` to review the paths and notes.
+2. Press Space to select individual rows. Press `x` to take items out of the Queue without deleting them.
+3. Press `d` to preview permanent deletion. **With no selection, the preview includes every matching row.** Check the full paths before typing `delete` and pressing Enter.
+
+## Use the JSON report from another agent
+
+Any tool that can run a shell command and parse JSON can use `broomstick agent` without installing the skill. Start with the newest saved scan or use `--root` for a fresh scan of one folder. With no saved scan, the skill falls back to the home folder for a general review.
 
 ```sh
 broomstick agent                                   # newest saved scan
@@ -42,15 +54,27 @@ broomstick agent --root "$HOME/Library/Developer"  # fresh scan of one folder
 broomstick agent --root "$HOME/.codex" --days 0 --min-mb 16   # recent and smaller items too
 ```
 
-The command writes one JSON report to stdout and changes nothing. With no source it reads the newest loadable scan in `~/Library/Application Support/broomstick`, and fails with `no saved scan in ...` if there is none. Run `broomstick` once to make one.
+To see the source and proposed actions with [jq](https://jqlang.org/), run this from a project folder.
+
+```sh
+broomstick agent --root . --days 0 --min-mb 0 | jq '{
+  root, scanned_at, issue_counts,
+  candidates: [.candidates[] | {path, action, private_bytes: .size.private_bytes, review}],
+  approval_question
+}'
+```
+
+Each candidate includes a check to make before proposing it. For example, the `review` for a `build` candidate says "Check that the project can regenerate these outputs and has no active builds."
+
+The command writes one JSON report to stdout without saving a new scan or queueing files. With no source it reads the newest loadable scan in `~/Library/Application Support/broomstick`, and fails with `no saved scan in ...` if there is none. Run `broomstick` once to make one.
 
 The default report shows up to 15 candidates, 15 large files, and 15 large directories. Live scans rank directories within five levels of the root and traverse the full tree. Saved scans use their recorded ranking depth and retain the file rows from the original scan. The minimum size is 64 decimal MB. For saved scans, the effective minimum is at least the threshold recorded in that scan. Candidates use a seven-day age filter based on the newest recorded modification. Use `--days 0` to include recent items.
 
 Candidates that look rebuildable come first, then items ranked by APFS private bytes. Private bytes estimate reclaimable allocation where APFS provides measurements. Allocation can stay in use after cleanup because of clones, hard links, or snapshots. Paths can overlap, so check for nesting before adding size estimates. Cleanup candidates exclude folders containing skipped mounts or firmlinks. If a saved scan is missing boundary paths, `candidate_note` says a fresh scan is needed.
 
-`queued` lists what is already in the Queue. Agent folders such as `~/.claude` have no cleanup action, so they appear under `largest_directories`, not `candidates`.
+Check `root` and `scanned_at` before relying on a saved scan. The report contains local paths. Even with `--root`, `queued` lists the shared Queue, which may include paths outside the scan root. Look in `largest_directories` for agent folders such as `~/.claude` that have no cleanup action.
 
-A scan started by the agent has the Full Disk Access of the app the agent runs in. If the report shows `permission` issues, allow that terminal in System Settings and run it again.
+Check `issue_counts` and `problem_samples` for paths the scan couldn't read. A live scan uses the permissions of the app running the agent.
 
 ## Queue
 
@@ -62,13 +86,15 @@ broomstick queue remove PATH...                     # take out
 broomstick queue clear                              # empty it
 ```
 
+`broomstick queue --json` returns an object with `version` and `items`. An empty Queue can have `"items": null`. Use `broomstick queue --json | jq '.items // []'` if your tool expects an array.
+
 The Queue is `~/Library/Application Support/broomstick/queue.json`, shared with the TUI. `queue add` runs the same checks as marking in the TUI. It refuses protected and cloud-synced folders, symlinks, Git worktrees, simulator items and folders with partial scan coverage, printing a `Skipped PATH: reason` line for each. Sizes come from the newest saved scan, or from a fresh scan of the path when the saved scan doesn't list it. A queued folder replaces queued items inside it. `queue add` exits with an error when nothing was queued.
 
-Deleting stays in the TUI, behind the typed `delete` confirmation. `broomstick delete --apply PATH` needs an interactive terminal, so an agent's shell gets `--apply requires an interactive terminal`.
+Queue commands only change the list. The skill instructs the agent to leave deletion to you. The JSON approval fields are instructions for the calling tool. If you build your own integration, ask for approval before running `queue add` and restrict the commands the agent can run.
 
 ## Codex sandbox
 
-`broomstick queue add` writes `queue.json`, which is outside the Codex workspace. Give Codex that folder:
+`broomstick queue add` writes `queue.json`, which is outside the Codex workspace. To let Codex update the Queue in a workspace-write session, include that directory.
 
 ```sh
 codex --sandbox workspace-write --add-dir "$HOME/Library/Application Support/broomstick"
@@ -76,9 +102,8 @@ codex --sandbox workspace-write --add-dir "$HOME/Library/Application Support/bro
 
 In `--sandbox read-only` Codex can still run `broomstick agent`, but `queue add` fails. Copy the paths into the TUI with `f` (find) and Space instead.
 
-## Without the skill
+## Run a review from the Claude Code CLI
 
 ```sh
-claude --allowedTools "Bash(broomstick agent *)" "Bash(broomstick queue *)" \
-  "Run broomstick agent. Propose cleanup options with exact paths and sizes. Queue only what I approve with broomstick queue add."
+claude "Run broomstick agent --root . and show the largest build outputs. Leave the Queue alone."
 ```

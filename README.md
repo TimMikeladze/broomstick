@@ -1,8 +1,8 @@
 # <img src="logo/broomstick.svg" width="560" alt="Broomstick">
 
-Find what takes up space on your Mac, compare scans, and preview cleanup from your terminal.
+Find what's using disk space on your Mac. Browse it in the terminal or ask Claude Code or Codex to check which files you can rebuild. Your agent can queue the paths you approve. You review them in Broomstick before deleting anything.
 
-![Broomstick Overview showing capacity, reclaimable space, categories and the selected category's largest paths](docs/screenshots/overview.png)
+[Install Broomstick](#get-started) · [Use Claude Code or Codex](#use-claude-code-or-codex) · [Get a JSON report](docs/agent-mode.md#use-the-json-report-from-another-agent)
 
 ## Get started
 
@@ -12,13 +12,7 @@ Install on macOS 13 or newer with [Homebrew](https://brew.sh/). Homebrew selects
 brew install timmikeladze/tap/broomstick
 ```
 
-Run `broomstick` to open the terminal browser. Run `brew upgrade timmikeladze/tap/broomstick` to update.
-
-To have Claude Code, Codex or another agent find what to delete, install the skill and say "use broomstick". The agent installs Broomstick with Homebrew if it's missing. See [Let Claude Code or Codex pick what to delete](#let-claude-code-or-codex-pick-what-to-delete).
-
-```sh
-npx skills add TimMikeladze/broomstick -g -y
-```
+Run `broomstick` to browse your disk. Update it with `brew upgrade timmikeladze/tap/broomstick`.
 
 <details>
 <summary>Build from source</summary>
@@ -36,9 +30,37 @@ Use `./broomstick` from the checkout for the commands below.
 
 </details>
 
-The first launch scans your Mac's writable Data volume and shows its progress. Later launches open the latest saved scan and start a fresh scan in the background; you can keep browsing while it runs. Pass `--no-scan` to open the saved scan without scanning. Press `r` to scan again. The broom beside the Overview summary sweeps during the scan. In smaller terminals, a moving sparkle beside `Scanning` shows that the scan is running.
+<a id="let-claude-code-or-codex-pick-what-to-delete"></a>
+
+## Use Claude Code or Codex
+
+Install the [skill](skills/broomstick/SKILL.md) bundled with Broomstick. Run the same command after upgrading to refresh the installed skill.
+
+```sh
+broomstick skill install
+```
+
+Start a new Claude Code or Codex session and try this prompt.
+
+> Use Broomstick to find 10 GB I can free on my Mac. Check for active builds, show me the paths and estimated savings, and ask before queueing anything.
+
+The agent reads a saved scan or scans your home folder if there's no saved scan. It checks which caches and build outputs you can regenerate and adds only the paths you approve to the Queue, with a note for each.
+
+Run `broomstick` and press `9` to review the Queue. Press `d` to preview deletion. With no rows selected, the preview covers every matching path, including anything already queued. Type `delete` and press Enter to confirm permanent deletion.
+
+You can also install the skill from GitHub for agents detected by [skills.sh](https://skills.sh). The skill tells the agent to install Broomstick with Homebrew if it's missing.
+
+```sh
+npx skills add TimMikeladze/broomstick -g -y
+```
+
+For other tools, `broomstick agent --root .` returns a read-only JSON report for the current directory. See [agent integrations](docs/agent-mode.md) for example prompts, the report fields and Queue permissions.
 
 ## Browse your disk
+
+![Broomstick Overview showing capacity, reclaimable space, categories and the selected category's largest paths](docs/screenshots/overview.png)
+
+The first launch scans your Mac's writable Data volume and shows its progress. Later launches open the latest saved scan and start a fresh scan in the background; you can keep browsing while it runs. Pass `--no-scan` to open the saved scan without scanning. Press `r` to scan again. The broom beside the Overview summary sweeps during the scan. In smaller terminals, a moving sparkle beside `Scanning` shows that the scan is running.
 
 Overview shows how full the volume is, how much the cleanup candidates hold, what's in the Queue, what changed since the last scan, and allocation by category. Press Enter on a category to list its saved paths in Find.
 
@@ -60,7 +82,7 @@ The treemap draws each folder as a box sized by its allocation, with its own sub
 
 ![Browse as a treemap of the home folder, with workspace/ selected and the size list below](docs/screenshots/treemap.png)
 
-Press `8` for the folders coding agents keep in your home folder. The pane on the right says what each agent cleans up on its own, such as Claude Code removing transcripts older than `cleanupPeriodDays`.
+Press `8` to see [how much disk space your coding agents use](docs/agents-tab.md). This works without installing the skill. The pane on the right says what each agent cleans up on its own, such as Claude Code removing transcripts older than `cleanupPeriodDays`.
 
 ![Agents tab listing Claude Code, Cursor and Codex folders with their sizes](docs/screenshots/agents.png)
 
@@ -83,31 +105,15 @@ When it finishes, Broomstick doesn't scan again. It takes the deleted sizes off 
 ```sh
 broomstick scan     # Print a disk usage report
 broomstick doctor   # Show APFS volumes, snapshots, and open unlinked files
-broomstick agent    # JSON cleanup report from the newest saved scan, for agents
+broomstick skill    # Read the bundled Claude Code and Codex skill
+broomstick agent    # Generate a JSON cleanup report from the newest saved scan
+broomstick agent --root .  # Scan this folder and print a JSON cleanup report
 broomstick queue    # List the Queue; queue add PATH adds to it
 broomstick delete PATH   # Preview deleting one path; --apply deletes it after you type delete
 broomstick --help   # List all commands, including compare and plan
 ```
 
 Run `broomstick scan --help` for scan options. For tests, run `go test ./...`. See [Releasing](docs/releasing.md) to update the Homebrew package.
-
-### Let Claude Code or Codex pick what to delete
-
-Install the skill with [skills.sh](https://skills.sh):
-
-```sh
-npx skills add TimMikeladze/broomstick -g -y
-```
-
-This installs the skill for every agent it finds, including Claude Code and Codex. If Broomstick itself isn't installed, the agent installs it with Homebrew the first time you say "use broomstick".
-
-Or from Broomstick itself, which writes `~/.claude/skills/broomstick/SKILL.md` and `~/.agents/skills/broomstick/SKILL.md`:
-
-```sh
-broomstick skill install
-```
-
-Then say "use broomstick" in a new session. The agent reads the full `broomstick agent` report, scans big folders that have no cleanup candidates, checks for running builds and unpushed worktrees, then lists everything it would queue by group with paths and sizes and asks which you approve. It adds those with `broomstick queue add`, and you delete them in the TUI: press `9`, then `d`, and type `delete`. The agent never deletes anything. See [agent mode](docs/agent-mode.md) for the report format and sandbox settings.
 
 ## Uninstall
 

@@ -24,10 +24,14 @@ const usage = `Usage: broomstick [command] [options]
   doctor     Inspect APFS capacity, snapshots and open unlinked files
   compare    Show growth between two saved scans
   plan       Rank cleanup candidates from a saved scan or a fresh scan
-  agent      Analyze disk usage and return a read-only cleanup handoff in JSON
+  agent      Print a read-only JSON report of disk usage and cleanup candidates
   delete     Preview one path and optionally remove it permanently
-  queue      List, add to or clear the cleanup Queue the TUI deletes from
-  skill      Print the Claude Code and Codex skill, or install it with skill install
+  queue      Review or change the list of paths queued for cleanup
+  skill      Print the bundled Claude Code and Codex skill
+
+Run broomstick skill install to add the skill to Claude Code and Codex.
+In a new session, ask "Use Broomstick to find space I can free."
+Run broomstick and press 9 to review the paths you approved.
 
 Run broomstick <command> --help for options.
 `
