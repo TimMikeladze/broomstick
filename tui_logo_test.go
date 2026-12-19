@@ -11,10 +11,10 @@ import (
 )
 
 func TestLogoBakesMatchTheirSize(t *testing.T) {
-	for _, size := range []string{"full", "compact"} {
+	for _, size := range []string{"full", "compact", "inline"} {
 		for _, dark := range []bool{true, false} {
 			b := logoAnimation(size, dark)
-			if b.FPS != 10 || len(b.Frames) < 2 {
+			if time.Duration(b.FPS)*logoFrameTime != time.Second || len(b.Frames) < 2 {
 				t.Fatalf("%s dark=%v: %d fps, %d frames", size, dark, b.FPS, len(b.Frames))
 			}
 			for i := range b.Frames {
@@ -47,6 +47,7 @@ func welcomeModel(t *testing.T, width, height int) *tuiModel {
 
 func TestWelcomeLogoFitsTheTerminal(t *testing.T) {
 	full, compact := logoAnimation("full", true), logoAnimation("compact", true)
+	inline := logoAnimation("inline", true)
 	for _, tc := range []struct {
 		width, height int
 		scanning      bool
@@ -57,10 +58,12 @@ func TestWelcomeLogoFitsTheTerminal(t *testing.T) {
 		{width: 120, height: 32, want: full},
 		{width: 120, height: 32, loading: "Opening the latest saved scan", want: compact},
 		{width: 80, height: 24, scanning: true, want: compact},
-		{width: 42, height: 11, scanning: true},
+		{width: 42, height: 11, scanning: true, want: inline},
+		{width: 42, height: 11, loading: "Opening the latest saved scan", want: inline},
 	} {
 		m := welcomeModel(t, tc.width, tc.height)
 		m.scanning, m.scanStarted, m.loading = tc.scanning, time.Now().Add(-1500*time.Millisecond), tc.loading
+		m.scanCount.Store(1234567)
 		out := m.render()
 		lines := strings.Split(ansi.Strip(out), "\n")
 		if len(lines) > tc.height {
@@ -72,26 +75,44 @@ func TestWelcomeLogoFitsTheTerminal(t *testing.T) {
 			}
 		}
 		got := strings.Join(lines, "\n")
-		if tc.scanning && !strings.Contains(got, "Scanning /example") {
+		if tc.scanning && (!strings.Contains(got, "Scanning /example") || !strings.Contains(got, "1,234,567 entries · 0:")) {
 			t.Errorf("%dx%d lost the scan progress:\n%s", tc.width, tc.height, got)
 		}
-		if drawn := drawnLogo(lines, full, compact); drawn != tc.want {
+		if tc.loading != "" && strings.Count(got, tc.loading) != 1 {
+			t.Errorf("expected one load message:\n%s", got)
+		}
+		if !containsLogo(got, tc.want) {
 			t.Errorf("%dx%d drew the wrong logo:\n%s", tc.width, tc.height, got)
 		}
 	}
 }
 
-// drawnLogo reports which bake's floor row, from any frame, is on screen.
-func drawnLogo(lines []string, bakes ...*logoBake) *logoBake {
-	for _, b := range bakes {
-		for i := range b.Frames {
-			floor := strings.TrimSpace(ansi.Strip(b.frame(i)[b.Rows-1]))
-			for _, line := range lines {
-				if strings.TrimSpace(line) == floor {
-					return b
-				}
+func containsLogo(screen string, b *logoBake) bool {
+	for _, frame := range b.Frames {
+		if strings.Contains(screen, strings.ReplaceAll(ansi.Strip(frame), "\n", "\n  ")) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestInlineBroomKeepsProgressVisible(t *testing.T) {
+	m, _ := redesignFixture(t)
+	b := logoAnimation("inline", true)
+	if line := ansi.Strip(m.titleBar()); !strings.HasPrefix(line, ansi.Strip(b.Frames[0])+" Broomstick") {
+		t.Fatalf("missing resting broom: %q", line)
+	}
+	m.refreshScan()
+	m.scanCount.Store(600)
+	m.loading = "Reading folder"
+	for _, width := range []int{42, 80, 120} {
+		m.width = width
+		detail, _ := m.detail()
+		for label, line := range map[string]string{"Scanning 50%": m.titleBar(), "Reading folder": detail} {
+			plain := ansi.Strip(line)
+			if !containsLogo(plain, b) || !strings.Contains(plain, label) || ansi.StringWidth(line) >= width {
+				t.Errorf("bad progress at %d columns: %q", width, plain)
 			}
 		}
 	}
-	return nil
 }

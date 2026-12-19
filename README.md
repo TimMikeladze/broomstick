@@ -1,4 +1,4 @@
-# Broomstick
+# <img src="logo/broomstick.svg" width="560" alt="Broomstick">
 
 Find what takes up space on your Mac, compare scans, and preview cleanup from your terminal.
 

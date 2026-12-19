@@ -129,7 +129,7 @@ func (m *tuiModel) titleBar() string {
 	now := time.Now()
 	switch {
 	case m.scanning && m.report != nil:
-		right = accentStyle.Render(spinner(now)) + " " + m.scanProgress(m.width >= 90)
+		right = m.scanProgress(m.width >= 90)
 	case m.report != nil:
 		var parts []string
 		if m.report.Space.Total > 0 && m.width >= 72 {
@@ -150,6 +150,14 @@ func (m *tuiModel) titleBar() string {
 			parts = append(parts, mutedStyle.Render(label))
 		}
 		right = strings.Join(parts, mutedStyle.Render("  ·  "))
+	}
+	if m.report != nil {
+		mark := inlineLogo(now, m.scanning)
+		if ansi.StringWidth(mark+left+right)+4 <= m.width {
+			left = mark + " " + left
+		} else if m.scanning {
+			left = mark
+		}
 	}
 	if room := m.width - 1 - ansi.StringWidth(left) - ansi.StringWidth(right) - 4; room >= 12 {
 		root := m.root
@@ -395,11 +403,18 @@ func (m *tuiModel) detail() (string, string) {
 	if m.removalDone != nil {
 		done, share, _, _ := m.removalProgress()
 		text := fmt.Sprintf("Deleting %d of %d… · Ctrl+C stops", min(done+1, len(m.removing)), len(m.removing))
-		bar := meterBar(share, 12, badStyle)
-		return badStyle.Render(spinner(time.Now())) + " " + titleStyle.Render(m.fit(text)) + "  " + bar, m.fit(m.status)
+		mark := inlineLogo(time.Now(), true) + " "
+		if ansi.StringWidth(mark+text) >= m.width {
+			text = fmt.Sprintf("Deleting %d/%d · Ctrl+C stops", min(done+1, len(m.removing)), len(m.removing))
+		}
+		line := mark + badStyle.Bold(true).Render(text)
+		if room := m.width - 3 - ansi.StringWidth(line); room >= 4 {
+			line += "  " + meterBar(share, min(12, room), badStyle)
+		}
+		return m.fitStyled(line), m.fit(m.status)
 	}
-	if m.loading != "" {
-		return accentStyle.Render(spinner(time.Now())) + " " + titleStyle.Render(m.fit(m.loading+"…")), m.fit(m.status)
+	if m.loading != "" && m.report != nil {
+		return m.fitStyled(inlineLogo(time.Now(), true) + " " + titleStyle.Render(m.loading+"…")), m.fit(m.status)
 	}
 	if m.statusVisible() {
 		note := ""
@@ -633,7 +648,7 @@ func (m *tuiModel) emptyTable() string {
 		return "No allocated bytes by category."
 	case growthTab:
 		if m.historyLoading {
-			return "Reading scan history…"
+			return inlineLogo(time.Now(), true) + " Reading scan history…"
 		}
 		if m.delta == nil {
 			return "No earlier scan of this root. Press r to scan again and compare."
@@ -1024,7 +1039,7 @@ func (m *tuiModel) removalSummary() []string {
 	if m.width >= 66 {
 		progress = meterBar(share, min(28, m.width/4), badStyle) + fmt.Sprintf(" %3.0f%%  ", share*100) + progress
 	}
-	lines := []string{m.summaryLine("Deleting", badStyle.Bold(true).Render(spinner(time.Now()))+" "+progress)}
+	lines := []string{m.summaryLine("Deleting", progress)}
 	if current != nil {
 		size := humanBytes(current.size.Allocated)
 		room := max(8, m.tableWidth()-12-len(size))
@@ -1108,7 +1123,12 @@ func (m *tuiModel) diskSummary(room int) []string {
 	d := m.diagnostics
 	switch {
 	case m.diskLoading:
-		lines = append(lines, accentStyle.Render(spinner(time.Now()))+" "+mutedStyle.Render("Reading APFS volumes and snapshots"))
+		mark := inlineLogo(time.Now(), true) + " "
+		label := "Reading APFS volumes and snapshots"
+		if ansi.StringWidth(mark+label) >= m.width {
+			label = "Reading APFS data"
+		}
+		lines = append(lines, mark+mutedStyle.Render(label))
 	case d != nil:
 		if c := d.Container; c != nil {
 			lines = append(lines, m.summaryLine("Container", fmt.Sprintf("%s · %s used · %s free", c.ContainerReference,
@@ -1170,17 +1190,17 @@ func (m *tuiModel) diskSummary(room int) []string {
 func (m *tuiModel) welcome(height int) []string {
 	now := time.Now()
 	var lines []string
+	var rate string
 	switch {
 	case m.scanning:
 		count := m.scanCount.Load()
-		elapsed := time.Since(m.scanStarted)
-		rate := ""
+		elapsed := now.Sub(m.scanStarted)
 		if elapsed > time.Second && count > 0 {
 			rate = " · " + thousands(int64(float64(count)/elapsed.Seconds())) + " per second"
 		}
 		lines = append(lines,
 			titleStyle.Render(m.fit("Scanning "+display(m.root))),
-			accentStyle.Render(spinner(now))+" "+m.fit(thousands(count)+" entries"+rate+" · "+clock(elapsed)))
+			thousands(count)+" entries · "+clock(elapsed))
 		if p := m.scanPath.Load(); p != nil {
 			lines = append(lines, mutedStyle.Render(tailFit(display(*p), m.width-3)))
 		} else {
@@ -1190,7 +1210,7 @@ func (m *tuiModel) welcome(height int) []string {
 			mutedStyle.Render(m.fit("Broomstick reads sizes only. Nothing is deleted until you confirm in Queue.")),
 			mutedStyle.Render(m.fit("The scan is saved to ~/Library/Application Support/broomstick.")))
 	case m.loading != "":
-		lines = append(lines, accentStyle.Render(spinner(now))+" "+titleStyle.Render(m.fit(m.loading+"…")))
+		lines = append(lines, titleStyle.Render(m.fit(m.loading+"…")))
 	default:
 		lines = append(lines, titleStyle.Render(m.fit("No scan loaded")))
 		if m.status != "" {
@@ -1198,7 +1218,19 @@ func (m *tuiModel) welcome(height int) []string {
 		}
 		lines = append(lines, "", keyHints("r", "scan "+display(m.root), "q", "quit"))
 	}
-	lines = append(m.welcomeLogo(height-len(lines), now), lines...)
+	logo := m.welcomeLogo(height-len(lines), now)
+	if len(logo) == 0 {
+		if m.scanning {
+			lines[1] = inlineLogo(now, true) + " " + lines[1]
+		} else {
+			lines[0] = inlineLogo(now, m.loading != "") + " " + lines[0]
+		}
+	}
+	// The rate is optional. Keep the count and elapsed time on short screens.
+	if rate != "" && ansi.StringWidth(lines[1]+rate) <= m.width-3 {
+		lines[1] += rate
+	}
+	lines = append(logo, lines...)
 	top := max(0, (height-len(lines))/3)
 	out := make([]string, 0, height)
 	for range top {
@@ -1213,29 +1245,22 @@ func (m *tuiModel) welcome(height int) []string {
 	return out
 }
 
-// welcomeLogo draws the sweeping broom above the welcome text when there is
-// room: full size during a scan, compact while a saved scan opens or when the
-// full one doesn't fit, and full size standing still when no scan is loaded,
-// because that screen redraws once a second.
+// Leave one blank row between the broom and the scan details.
 func (m *tuiModel) welcomeLogo(room int, now time.Time) []string {
-	const indent = 3 // welcome's two-space margin plus fit's last column
-	fits := func(b *logoBake) bool { return m.width >= b.Cols+indent && room > b.Rows }
-	full, compact := logoAnimation("full", themeDark), logoAnimation("compact", themeDark)
-	var lines []string
-	switch {
-	case m.scanning && fits(full):
-		lines = full.frame(logoFrame(m.scanStarted, now))
-	case m.scanning || m.loading != "":
-		if fits(compact) {
-			lines = compact.frame(int(now.UnixMilli() / logoFrameTime.Milliseconds()))
-		}
-	case fits(full):
-		lines = full.frame(0)
+	frame := 0
+	if m.scanning {
+		frame = logoFrame(m.scanStarted, now)
+	} else if m.loading != "" {
+		frame = int(now.UnixMilli() / logoFrameTime.Milliseconds())
 	}
-	if lines == nil {
-		return nil
+	fits := func(b *logoBake) bool { return room > b.Rows && m.width >= b.Cols+3 }
+	if b := logoAnimation("full", themeDark); m.loading == "" && fits(b) {
+		return append(b.frame(frame), "")
 	}
-	return append(lines, "")
+	if b := logoAnimation("compact", themeDark); fits(b) {
+		return append(b.frame(frame), "")
+	}
+	return nil
 }
 
 var tuiHelp = []string{

@@ -230,7 +230,7 @@ func interactive(out io.Writer) bool {
 }
 
 func (m *tuiModel) Init() tea.Cmd {
-	return tea.Batch(tickTUI(time.Second), tea.RequestBackgroundColor, m.openReport)
+	return tea.Batch(tickTUI(logoFrameTime), tea.RequestBackgroundColor, m.openReport)
 }
 
 // openReport loads --from or the latest saved scan for the root. A saved scan
@@ -249,7 +249,7 @@ func (m *tuiModel) openReport() tea.Msg {
 // tuiFirstScan starts the first scan when no saved scan matches the root.
 type tuiFirstScan struct{}
 
-// The tick redraws the spinner and scan figures. It runs fast while work is
+// The tick redraws the broom and scan figures. It runs fast while work is
 // in progress and slowly otherwise, which also ages out toasts.
 func tickTUI(d time.Duration) tea.Cmd {
 	return tea.Tick(d, func(t time.Time) tea.Msg { return tuiTick(t) })
@@ -332,7 +332,7 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = ""
 		}
 		if m.busy() {
-			return m, tickTUI(100 * time.Millisecond)
+			return m, tickTUI(logoFrameTime)
 		}
 		return m, tickTUI(time.Second)
 	case tuiFirstScan:

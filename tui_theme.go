@@ -73,12 +73,6 @@ func applyTheme(dark bool) {
 	growStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#eb6263"))
 }
 
-var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
-
-func spinner(now time.Time) string {
-	return spinnerFrames[now.UnixMilli()/100%int64(len(spinnerFrames))]
-}
-
 // keyHints renders "key label" pairs for the key bar.
 func keyHints(pairs ...string) string {
 	var parts []string

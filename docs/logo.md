@@ -1,46 +1,26 @@
-# Logo animation
+# Broomstick logo
 
-The welcome screen, shown before a report is loaded, draws a broom sweeping dust toward a pile. The art is an [ohmyascii](https://ohmyascii.vercel.app) world in `logo/sweep.ascii.json`: a wood handle, a red binding and a straw head, shaded with glyph ramps and lit from the upper left. The straw uses ` .,;:|!` so the head reads as bristles rather than a solid cone.
+![Broomstick](../logo/broomstick.svg)
 
-```
-              %##
-               %#*
-                %##
-                 ###
-                  %##
-                   ###
-                     ##
-                     *##=
-                      =!|||
-           ,      ,' , !!|||||
-         ,,  ,' '   ,  !!!|||||:  '
-  ____________,'_____'_!!||||,'__,;;;;:_______
-```
+Use [broom.svg](../logo/broom.svg) for the square mark and [broomstick.svg](../logo/broomstick.svg) for the animated logo with the name. Both use the compact terminal drawing and switch palettes with the background preference. The animation takes two seconds per sweep. Browsers with reduced motion enabled show the middle of the stroke.
 
-## Motion
+## Terminal
 
-One stroke lasts 2 seconds and loops. The broom pivots at the bristle tips, so they stay on the floor: it leans back and pushes right, then lifts slightly and returns. The pile on the right swells as each stroke arrives. The floor dust is static, which keeps the loop seamless.
-
-## Where it shows
-
-| Screen | Logo |
+| Size | Where it appears |
 | --- | --- |
-| First scan of a root | Full size, 44×12, counted from the scan's start |
-| Opening a saved scan | Compact, 24×8 |
-| First scan in a terminal too small for full size | Compact |
-| No scan loaded | Full size, first frame, standing still |
+| 44×12 | First scan, or a still broom when no scan is loaded |
+| 24×8 | Opening a saved scan, or when the larger drawing doesn't fit |
+| 8×1 | Title bar, progress messages and short terminals |
 
-Full size needs 47 columns and 13 spare rows, compact 27 columns and 9 rows. Below that no logo is drawn. The TUI ticks every 100ms while a scan or load runs, matching the bake's 10 frames per second. The no-scan screen redraws once a second, so it shows a still frame.
+The title bar broom sweeps while a background scan runs. The percentage next to Scanning uses the previous scan's entry count. The broom also appears while reading folders, history and APFS data, checking paths to mark and deleting queued items.
 
-## Rebake
+## Change the artwork
 
-The TUI embeds baked frames, so editing the piece needs a rebake. The bake uses the ohmyascii terminal CLI from a checkout with its dependencies installed.
+Edit the rows in [sweep.ascii.json](../logo/sweep.ascii.json). The palette, movement and lettering are in [bake.ts](../logo/bake.ts).
 
 ```sh
-bun logo/bake.ts                          # checkout at ../ohmyascii
-OHMYASCII=~/src/ohmyascii bun logo/bake.ts
+bun logo/bake.ts
+go test ./...
 ```
 
-This writes `logo/sweep-{full,compact}-{dark,light}.json`, each `{ fps, cols, rows, frames[] }` with truecolor escapes and no background. The light bake swaps in darker straw, dust and floor colors (set in `bake.ts`) so the broom keeps its contrast on a white terminal. Bubble Tea downsamples the colors on 256-color terminals.
-
-To edit the piece by eye, open `logo/` in the ohmyascii studio under **Folder (agents) → Open folder**, or play it in a terminal from the checkout with `bun run cli /path/to/broomstick/logo/sweep.ascii.json --watch`.
+The script writes the SVGs and the light and dark ANSI frames in `logo/`. Commit the generated files with the source. Go embeds the frames at build time, so building the app doesn't require Bun.
