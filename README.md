@@ -1,8 +1,20 @@
-# <img src="logo/broomstick.svg" width="560" alt="Broomstick">
+<h1 align="center"><img src="logo/broomstick.svg" width="420" alt="Broomstick"></h1>
 
-See what's taking up space on your Mac. Compare scans in the terminal or ask your agents to find files to delete and queue them for your approval.
+<p align="center">See what's taking up space on your Mac. Compare scans in the terminal or ask your agents to find files to delete and queue them for your approval.</p>
 
-[Install Broomstick](#get-started) · [Use Claude Code or Codex](#use-claude-code-or-codex) · [Get a JSON report](docs/agent-mode.md#use-the-json-report-from-another-agent)
+<p align="center">
+  <a href="#get-started">Install</a> ·
+  <a href="#use-claude-code-or-codex">Claude Code &amp; Codex</a> ·
+  <a href="docs/agent-mode.md#use-the-json-report-from-another-agent">JSON report</a>
+</p>
+
+[![Broomstick treemap showing which folders take up the most space in a home directory](docs/screenshots/treemap.png)](docs/screenshots/treemap.png)
+
+<p align="center">
+  <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" width="32%" alt="Overview of disk usage and reclaimable space" title="Overview"></a>
+  <a href="docs/screenshots/agents.png"><img src="docs/screenshots/agents.png" width="32%" alt="Disk space used by Claude Code, Cursor and Codex" title="Agent storage"></a>
+  <a href="docs/screenshots/queue.png"><img src="docs/screenshots/queue.png" width="32%" alt="Cleanup Queue with two of five paths selected for review" title="Cleanup Queue"></a>
+</p>
 
 ## Get started
 
@@ -12,7 +24,7 @@ Install on macOS 13 or newer with [Homebrew](https://brew.sh/). Homebrew selects
 brew install timmikeladze/tap/broomstick
 ```
 
-Run `broomstick` to browse your disk. Update it with `brew upgrade timmikeladze/tap/broomstick`.
+Run `broomstick`, press `2` for Browse, then `t` to open the treemap above. Update Broomstick with `brew upgrade timmikeladze/tap/broomstick`.
 
 <details>
 <summary>Build from source</summary>
@@ -58,8 +70,6 @@ For other tools, `broomstick agent --root .` returns a read-only JSON report for
 
 ## Browse your disk
 
-![Broomstick Overview showing capacity, reclaimable space, categories and the selected category's largest paths](docs/screenshots/overview.png)
-
 The first launch scans your Mac's writable Data volume and shows its progress. Later launches open the latest saved scan and start a fresh scan in the background; you can keep browsing while it runs. Pass `--no-scan` to open the saved scan without scanning. Press `r` to scan again. The broom beside the Overview summary sweeps during the scan. In smaller terminals, a moving sparkle beside `Scanning` shows that the scan is running.
 
 Overview shows how full the volume is, how much the cleanup candidates hold, what's in the Queue, what changed since the last scan, and allocation by category. Press Enter on a category to list its saved paths in Find.
@@ -80,19 +90,13 @@ In a terminal 100 columns or wider, a pane on the right describes the selected r
 
 The treemap draws each folder as a box sized by its allocation, with its own subfolders nested inside when there's room. ↑↓ select a top-level box, Enter or a click opens it, and Backspace or a right click goes up. Hovering a box shows its path, size and share below the map. Folders too small to label fold into "Other", and Space marks the selected folder for the Queue.
 
-![Browse as a treemap of the home folder, with workspace/ selected and the size list below](docs/screenshots/treemap.png)
-
 Press `8` to see [how much disk space your coding agents use](docs/agents-tab.md). This works without installing the skill. The pane on the right says what each agent cleans up on its own, such as Claude Code removing transcripts older than `cleanupPeriodDays`.
-
-![Agents tab listing Claude Code, Cursor and Codex folders with their sizes](docs/screenshots/agents.png)
 
 If you see access errors for folders you need, press `F` to open **System Settings → Privacy & Security → Full Disk Access** and allow your terminal. Reopen the terminal, launch Broomstick, and press `r`.
 
 ## Review cleanup
 
 Press `4` for cleanup candidates last modified at least seven days ago, with their cleanup action and age. Press `o` there to include newer items. Press Space to mark items and `9` to review the Queue, or press `d` on an item to queue it and open the list. The Queue tab shows the number of marked paths and their size. Press `/` to filter the list. In the Queue, Space selects rows and `a` selects all of them. `d` previews deleting the selected rows, or every matching row when none are selected; `D` previews every matching row whatever is selected. Type `delete` and press Enter to remove them permanently. `x` takes the selected rows, or the one under the cursor, out of the Queue without deleting anything.
-
-![Queue with five marked paths, two of them selected, and the delete shortcuts](docs/screenshots/queue.png)
 
 Deletion runs in the background, and you can keep browsing, marking and scanning while it runs. The items being deleted collapse into one block at the top of the Queue with the bytes freed so far and the path being deleted now. Ctrl+C stops before the next item; a half-deleted folder moves back to its original name.
 
