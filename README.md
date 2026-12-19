@@ -36,7 +36,7 @@ Use `./broomstick` from the checkout for the commands below.
 
 </details>
 
-The first launch scans your Mac's writable Data volume and shows its progress. Later launches open the latest saved scan and start a fresh scan in the background; you can keep browsing while it runs. Pass `--no-scan` to open the saved scan without scanning. Press `r` to scan again.
+The first launch scans your Mac's writable Data volume and shows its progress. Later launches open the latest saved scan and start a fresh scan in the background; you can keep browsing while it runs. Pass `--no-scan` to open the saved scan without scanning. Press `r` to scan again. The broom beside the Overview summary sweeps during the scan. In smaller terminals, a moving sparkle beside `Scanning` shows that the scan is running.
 
 ## Browse your disk
 

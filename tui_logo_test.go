@@ -96,11 +96,11 @@ func containsLogo(screen string, b *logoBake) bool {
 	return false
 }
 
-func TestInlineBroomKeepsProgressVisible(t *testing.T) {
+func TestSweepKeepsProgressVisible(t *testing.T) {
 	m, _ := redesignFixture(t)
 	b := logoAnimation("inline", true)
-	if line := ansi.Strip(m.titleBar()); !strings.HasPrefix(line, ansi.Strip(b.Frames[0])+" Broomstick") {
-		t.Fatalf("missing resting broom: %q", line)
+	if line := ansi.Strip(m.titleBar()); !strings.HasPrefix(line, "Broomstick ") || containsLogo(line, b) {
+		t.Fatalf("idle title has a progress indicator: %q", line)
 	}
 	m.refreshScan()
 	m.scanCount.Store(600)
@@ -113,6 +113,36 @@ func TestInlineBroomKeepsProgressVisible(t *testing.T) {
 			if !containsLogo(plain, b) || !strings.Contains(plain, label) || ansi.StringWidth(line) >= width {
 				t.Errorf("bad progress at %d columns: %q", width, plain)
 			}
+		}
+	}
+}
+
+func TestOverviewBroomFitsAlongsideSummary(t *testing.T) {
+	m, _ := redesignFixture(t)
+	for _, tc := range []struct {
+		width, height int
+		plain, want   bool
+	}{
+		{196, 36, false, true},
+		{120, 24, true, true},
+		{80, 24, false, false},
+		{120, 15, false, false},
+	} {
+		m.width, m.height, m.plainColor = tc.width, tc.height, tc.plain
+		b := m.broom("compact")
+		screen := ansi.Strip(m.render())
+		for _, row := range b.frame(0) {
+			if strings.Contains(screen, ansi.Strip(row)) != tc.want {
+				t.Fatalf("wrong broom at %dx%d:\n%s", tc.width, tc.height, screen)
+			}
+		}
+		for _, line := range strings.Split(screen, "\n") {
+			if ansi.StringWidth(line) >= tc.width {
+				t.Fatalf("line overflows %d columns: %q", tc.width, line)
+			}
+		}
+		if !strings.Contains(screen, "cleanup candidate") || !strings.Contains(screen, "Projects") {
+			t.Fatal("lost summary or categories", screen)
 		}
 	}
 }

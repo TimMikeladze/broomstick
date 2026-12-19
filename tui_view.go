@@ -53,12 +53,13 @@ func (m *tuiModel) layout() tuiLayout {
 	if m.height >= 24 {
 		l.header = append(l.header, "")
 	}
-	l.header = append(l.header, m.viewTitle())
 	l.footer = m.footer(l.inspector > 0)
-	room := m.height - len(l.header) - len(l.footer) - 3
-	if summary := m.summary(room); len(summary) > 0 {
-		l.header = append(l.header, summary...)
+	room := m.height - len(l.header) - len(l.footer) - 3 // reserve three rows for the table
+	heading := append([]string{m.viewTitle()}, m.summary(room-1)...)
+	if m.tab == overviewTab && m.report != nil {
+		heading = m.overviewLogo(heading, room)
 	}
+	l.header = append(l.header, heading...)
 	l.body = max(1, m.height-len(l.header)-len(l.footer))
 	return l
 }
@@ -130,6 +131,10 @@ func (m *tuiModel) titleBar() string {
 	switch {
 	case m.scanning && m.report != nil:
 		right = m.scanProgress(m.width >= 90)
+		pulse := sweepSpark(now) + " "
+		if ansi.StringWidth(left+pulse+right)+3 <= m.width {
+			right = pulse + right
+		}
 	case m.report != nil:
 		var parts []string
 		if m.report.Space.Total > 0 && m.width >= 72 {
@@ -151,15 +156,7 @@ func (m *tuiModel) titleBar() string {
 		}
 		right = strings.Join(parts, mutedStyle.Render("  ·  "))
 	}
-	if m.report != nil {
-		mark := inlineLogo(now, m.scanning)
-		if ansi.StringWidth(mark+left+right)+4 <= m.width {
-			left = mark + " " + left
-		} else if m.scanning {
-			left = mark
-		}
-	}
-	if room := m.width - 1 - ansi.StringWidth(left) - ansi.StringWidth(right) - 4; room >= 12 {
+	if room := m.width - 1 - ansi.StringWidth(left) - ansi.StringWidth(right) - 4; room >= 12 && m.tab != overviewTab {
 		root := m.root
 		if m.report != nil {
 			root = shortPath(m.root, m.report.Home)
@@ -403,7 +400,7 @@ func (m *tuiModel) detail() (string, string) {
 	if m.removalDone != nil {
 		done, share, _, _ := m.removalProgress()
 		text := fmt.Sprintf("Deleting %d of %d… · Ctrl+C stops", min(done+1, len(m.removing)), len(m.removing))
-		mark := inlineLogo(time.Now(), true) + " "
+		mark := sweepSpark(time.Now()) + " "
 		if ansi.StringWidth(mark+text) >= m.width {
 			text = fmt.Sprintf("Deleting %d/%d · Ctrl+C stops", min(done+1, len(m.removing)), len(m.removing))
 		}
@@ -414,7 +411,7 @@ func (m *tuiModel) detail() (string, string) {
 		return m.fitStyled(line), m.fit(m.status)
 	}
 	if m.loading != "" && m.report != nil {
-		return m.fitStyled(inlineLogo(time.Now(), true) + " " + titleStyle.Render(m.loading+"…")), m.fit(m.status)
+		return m.fitStyled(sweepSpark(time.Now()) + " " + titleStyle.Render(m.loading+"…")), m.fit(m.status)
 	}
 	if m.statusVisible() {
 		note := ""
@@ -648,7 +645,7 @@ func (m *tuiModel) emptyTable() string {
 		return "No allocated bytes by category."
 	case growthTab:
 		if m.historyLoading {
-			return inlineLogo(time.Now(), true) + " Reading scan history…"
+			return sweepSpark(time.Now()) + " Reading scan history…"
 		}
 		if m.delta == nil {
 			return "No earlier scan of this root. Press r to scan again and compare."
@@ -1123,7 +1120,7 @@ func (m *tuiModel) diskSummary(room int) []string {
 	d := m.diagnostics
 	switch {
 	case m.diskLoading:
-		mark := inlineLogo(time.Now(), true) + " "
+		mark := sweepSpark(time.Now()) + " "
 		label := "Reading APFS volumes and snapshots"
 		if ansi.StringWidth(mark+label) >= m.width {
 			label = "Reading APFS data"
@@ -1221,9 +1218,9 @@ func (m *tuiModel) welcome(height int) []string {
 	logo := m.welcomeLogo(height-len(lines), now)
 	if len(logo) == 0 {
 		if m.scanning {
-			lines[1] = inlineLogo(now, true) + " " + lines[1]
-		} else {
-			lines[0] = inlineLogo(now, m.loading != "") + " " + lines[0]
+			lines[1] = sweepSpark(now) + " " + lines[1]
+		} else if m.loading != "" {
+			lines[0] = sweepSpark(now) + " " + lines[0]
 		}
 	}
 	// The rate is optional. Keep the count and elapsed time on short screens.
@@ -1254,10 +1251,10 @@ func (m *tuiModel) welcomeLogo(room int, now time.Time) []string {
 		frame = int(now.UnixMilli() / logoFrameTime.Milliseconds())
 	}
 	fits := func(b *logoBake) bool { return room > b.Rows && m.width >= b.Cols+3 }
-	if b := logoAnimation("full", themeDark); m.loading == "" && fits(b) {
+	if b := m.broom("full"); m.loading == "" && fits(b) {
 		return append(b.frame(frame), "")
 	}
-	if b := logoAnimation("compact", themeDark); fits(b) {
+	if b := m.broom("compact"); fits(b) {
 		return append(b.frame(frame), "")
 	}
 	return nil

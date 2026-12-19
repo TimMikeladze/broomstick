@@ -2,94 +2,93 @@
 import { writeFileSync } from 'node:fs'
 import art from './sweep.ascii.json'
 
-const palette = {
-  mint:   ['#61f5d0', '#008373'],
-  blue:   ['#56bfff', '#1768bf'],
-  rose:   ['#ff7396', '#d02e62'],
-  coral:  ['#ff9770', '#b74227'],
-  lemon:  ['#ffe58c', '#996000'],
-  gold:   ['#ffb747', '#bc5500'],
-  violet: ['#be98ff', '#7744ce'],
-  trail:  ['#7b86b2', '#747e9c'],
-  ink:    ['#eff4ff', '#192542'],
+// Dark and light palettes. Each ASCII cell is one square in the sprite.
+const palette: Record<string, string[]> = {
+  '#': ['#495782', '#20294b'],
+  m: ['#96fff0', '#86f5e0'], t: ['#31d9c1', '#13c4b1'], b: ['#1495ad', '#147ca0'],
+  p: ['#ffadc2', '#ff96ad'], r: ['#ff5077', '#f44368'],
+  h: ['#fff7bd', '#fff7b1'], y: ['#ffdf60', '#ffda48'],
+  g: ['#ffb233', '#ffac23'], o: ['#e77021', '#e67622'],
+  '*': ['#c5a2ff', '#9061e8'], '+': ['#60e5cf', '#00a995'],
+  '.': ['#8b99cf', '#7381ad'],
 }
-type Color = keyof typeof palette
-type Run = { x: number, y: number, color: Color, text: string }
-const cols = { full: 44, compact: 24, inline: 8 }
-const rows = { full: art.full.length, compact: art.compact.length, inline: 1 }
-type Size = keyof typeof cols
 const fps = 10
-// The head moves left along the floor, pauses, then lifts for the return.
-const stroke = [6, 5, 4, 2, 0, -2, -4, -5, -6, -6, -6, -5, -4, -2, 0, 2, 4, 5, 6, 6]
+const stroke = [0, -1, -2, -3, -4, -4, -4, -3, -2, -1, 0, 1, 2, 3, 4, 4, 4, 3, 2, 1]
+const cols = { full: 36, compact: 24, inline: 3 }
+type Size = keyof typeof cols
 
-function draw(size: Size, frame: number) {
-  const runs: Run[] = []
-  function put(x: number, y: number, color: Color, text: string) {
-    runs.push({ x, y, color, text })
-  }
-  if (size === 'inline') {
-    const row = art.inline[Math.floor(frame * art.inline.length / stroke.length)]
-    const colors: Record<string, Color> = { '/': 'gold', '=': 'rose', '-': 'mint', '*': 'violet', '.': 'blue', '+': 'blue' }
-    for (const [x, ch] of [...row].entries()) {
-      if (ch !== ' ') put(x, 0, colors[ch], ch)
-    }
-    return runs
-  }
-
+function draw(size: 'full' | 'compact', i: number) {
   const full = size === 'full'
-  const floor = art[size].length - 1
-  const offset = Math.round(stroke[frame] * (full ? 1 : 0.5))
-  const lift = frame >= 12 && frame <= 16 ? 1 : 0
-  const left = (full ? 12 : 5) + offset
-  const binding = art[size].findIndex(row => row.includes('='))
-  for (let y = 0; y <= floor; y++) {
-    const row = art[size][y]
-    const text = row.trimStart()
-    const x = left + row.length - text.length
-    if (y < binding) {
-      // Keep the grip up as the bristles swing back.
-      if (y === binding - lift) continue
-      put(x - lift, y, 'mint', text[0])
-      put(x + 1 - lift, y, 'blue', text.slice(1))
-    } else if (text.includes('=')) {
-      put(x, y - lift, y === binding ? 'rose' : 'coral', text)
-    } else {
-      if (y === floor && frame >= 3 && frame <= 9) put(x - 1, y, 'lemon', '/')
-      const mid = Math.ceil(text.length / 2)
-      put(x, y - lift, 'lemon', text.slice(0, mid))
-      put(x + mid, y - lift, 'gold', text.slice(mid))
+  const width = cols[size], height = full ? 24 : 16
+  const grid = Array.from({length: height}, () => Array<string>(width).fill(' '))
+  const offset = stroke[i] * (full ? 1 : 0.5)
+  const lift = i >= 8 && i <= 13 ? 1 : 0
+  const left = full ? 7 : 4
+
+  function sparkle(x: number, y: number, color: string, phase: number) {
+    const t = (i + phase) % stroke.length
+    if (t < 16) grid[y][x] = color
+    if (t < 7) {
+      grid[y][x-1] = grid[y][x+1] = grid[y-1][x] = grid[y+1][x] = color
     }
   }
-  const spark = (phase: number) => ['.', '+', '*', '+', '.'][Math.floor((frame + phase) % stroke.length / 4)]
-  put(full ? 9 : 4, 2, 'violet', spark(8))
-  put(full ? 36 : 21, 4, 'mint', spark(1))
-  put(left - 1, floor - 2, 'blue', spark(5))
-  put(left + (full ? 15 : 11), floor - 1, 'violet', spark(13))
-  if (full) put(left + 16, floor, 'trail', lift ? '____' : '----..')
-  else if (lift) put(left + 3, floor, 'trail', '____')
-  if (frame < 12) {
-    put(left - 2, floor, 'gold', '.')
-    put(left - (full ? 5 : 2), floor - 1, 'coral', frame < 6 ? '.' : '*')
-  }
-  return runs
+  sparkle(left + 1, full ? 6 : 4, '*', 2)
+  sparkle(width - left, full ? 15 : 11, '+', 12)
+  grid[height-3][width-left-2] = '.'
+  if (i < 9) grid[height-4][Math.max(0, left-i)] = 'g'
+
+  // Pivot around the grip. The bristles lift on the way back.
+  art[size].forEach((row, y) => {
+    const x = left + Math.round(offset * y / (art[size].length - 1))
+    const dy = Math.round(lift * y / (art[size].length - 1))
+    for (let j = 0; j < row.length; j++) {
+      if (row[j] !== ' ') grid[y + (full ? 1 : 0) - dy][x+j] = row[j]
+    }
+  })
+  return grid
 }
 
-function ansi(size: Size, runs: Run[], theme: number) {
-  const lines = Array<string>(rows[size]).fill('')
-  const ends = lines.map(() => 0)
-  for (const {x, y, color, text} of runs.toSorted((a, b) => a.x - b.x)) {
-    const rgb = palette[color][theme].slice(1).match(/../g)!.map(hex => parseInt(hex, 16))
-    lines[y] += ' '.repeat(x - ends[y]) + '\x1b[38;2;' + rgb.join(';') + 'm' + text
-    ends[y] = x + text.length
+function color(key: string, theme: number, bg = false) {
+  const rgb = palette[key][theme].slice(1).match(/../g)!.map(hex => parseInt(hex, 16))
+  return '\x1b[' + (bg ? 48 : 38) + ';2;' + rgb.join(';') + 'm'
+}
+
+const reset = '\x1b[0m'
+function ansi(size: Size, i: number, theme: number) {
+  if (size === 'inline') {
+    const pos = Math.round(1 - stroke[i] / 4)
+    return [0, 1, 2].map(x => x === pos ? color(i < 10 ? '*' : '+', theme) + '✦' + reset : '·').join('')
   }
-  return lines.map((line, y) => line + '\x1b[0m' + ' '.repeat(cols[size] - ends[y])).join('\n')
+  const grid = draw(size, i)
+  const lines = []
+  // Pack two rows per terminal cell. Leave the surrounding terminal transparent.
+  for (let y = 0; y < grid.length; y += 2) {
+    let line = ''
+    for (let x = 0; x < cols[size]; x++) {
+      const top = grid[y][x], bottom = grid[y+1][x]
+      if (top === ' ' && bottom === ' ') line += ' '
+      else if (theme === 2) {
+        const pair = top + bottom
+        if (/[mtb]/.test(pair)) line += '/'
+        else if (/[pr]/.test(pair)) line += '='
+        else if (/[hygo]/.test(pair)) line += '|'
+        else line += pair.trim()[0]
+      }
+      else if (top === bottom) line += color(top, theme) + '█' + reset
+      else if (top === ' ') line += color(bottom, theme) + '▄' + reset
+      else if (bottom === ' ') line += color(top, theme) + '▀' + reset
+      else line += color(top, theme) + color(bottom, theme, true) + '▀' + reset
+    }
+    lines.push(line)
+  }
+  return lines.join('\n')
 }
 
 for (const size of ['full', 'compact', 'inline'] as const) {
-  const frames = stroke.map((_, i) => draw(size, i))
-  for (const [index, theme] of ['dark', 'light'].entries()) {
-    const bake = { fps, cols: cols[size], rows: rows[size],
-      frames: frames.map(runs => ansi(size, runs, index)) }
+  const themes = size === 'inline' ? ['dark', 'light'] : ['dark', 'light', 'plain']
+  for (const [index, theme] of themes.entries()) {
+    const frames = stroke.map((_, i) => ansi(size, i, index))
+    const bake = { fps, cols: cols[size], rows: frames[0].split('\n').length, frames }
     writeFileSync(import.meta.dir + '/sweep-' + size + '-' + theme + '.json', JSON.stringify(bake) + '\n')
   }
 }
@@ -122,44 +121,40 @@ function wordmark() {
   return path
 }
 
-function colors(theme: number) {
-  return Object.entries(palette).map(([name, pair]) => '.' + name + '{fill:' + pair[theme] + '}').join('')
-}
-
 function sprite(i: number) {
-  return draw('compact', i).map(({x, y, text, color}) =>
-    `<text x="${x * 10}" y="${y * 20 + 17}" class="${color}">${text}</text>`).join('')
+  const paths = new Map<string, string>()
+  draw('compact', i).forEach((row, y) => {
+    for (const run of row.join('').matchAll(/(\S)\1*/g)) {
+      const key = run[1], w = run[0].length
+      paths.set(key, (paths.get(key) ?? '') + 'M' + run.index + ' ' + y + 'h' + w + 'v1h-' + w + 'z')
+    }
+  })
+  return [...paths].map(([key, path]) => `<path fill="${palette[key][1]}" d="${path}"/>`).join('')
 }
 
-const style = `${colors(1)}
-@media (prefers-color-scheme:dark){${colors(0)}}
-text{font:bold 17px Menlo,Consolas,monospace;white-space:pre}`
-
-const mark = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 -20 200 200" width="200" height="200" role="img" aria-label="Broomstick">
+const mark = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 -2 20 20" width="200" height="200" role="img" aria-label="Broomstick">
 <title>Broomstick</title>
-<style>${style}</style>
-${sprite(4)}
+${sprite(0)}
 </svg>
 `
 writeFileSync(import.meta.dir + '/broom.svg', mark)
 
 const frames = stroke.map((_, i) =>
   `<g class="frame" style="animation-delay:${(i - stroke.length) / fps}s">${sprite(i)}</g>`)
-const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 184" width="840" height="184" role="img" aria-label="Broomstick">
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 810 180" width="810" height="180" role="img" aria-label="Broomstick">
 <title>Broomstick</title>
 <style>
-${style}
+.ink{fill:#192542}
+@media (prefers-color-scheme:dark){.ink{fill:#eff4ff}}
 .frame{opacity:0}
-.frame:nth-child(5){opacity:1}
+.frame:first-child{opacity:1}
 @keyframes sweep{0%{opacity:1}${100 / stroke.length}%,100%{opacity:0}}
 @media (prefers-reduced-motion:no-preference){.frame{animation:sweep ${stroke.length / fps}s steps(1,end) infinite}}
 </style>
-<g transform="translate(0 12)">
+<g transform="translate(0 18) scale(9)">
 ${frames.join('\n')}
 </g>
-<g transform="translate(248 58) scale(9)" shape-rendering="crispEdges">
-<path class="ink" d="${wordmark()}"/>
-</g>
+<path class="ink" transform="translate(219 58) scale(9)" d="${wordmark()}"/>
 </svg>
 `
 writeFileSync(import.meta.dir + '/broomstick.svg', svg)
