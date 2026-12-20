@@ -15,7 +15,7 @@ Press `2` to browse folders, then `t` to switch to the treemap. Larger boxes use
 
 [![Treemap of a home folder in Broomstick](docs/screenshots/treemap.png)](docs/screenshots/treemap.png)
 
-The first scan covers your Mac's writable Data volume. On later launches, Broomstick opens the latest saved scan while a new one runs. Use `broomstick --no-scan` to skip the background scan.
+The first scan covers your Mac's writable Data volume. When the scan finishes, the header shows free space and total capacity. On later launches, Broomstick opens the latest saved scan while a new one runs. Use `broomstick --no-scan` to skip the background scan.
 
 If Broomstick can't read a folder, press `F` to open Full Disk Access in System Settings. Allow your terminal, reopen it and run `broomstick` again.
 

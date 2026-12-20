@@ -137,6 +137,7 @@ func (m *tuiModel) titleBar() string {
 		}
 	case m.report != nil:
 		var parts []string
+		var meter string
 		if m.report.Space.Total > 0 && m.width >= 72 {
 			used := max(0, min(1, 1-float64(m.available())/float64(m.report.Space.Total)))
 			fill := barStyle
@@ -145,7 +146,8 @@ func (m *tuiModel) titleBar() string {
 			} else if used >= .75 {
 				fill = warnStyle
 			}
-			parts = append(parts, meterBar(used, 10, fill)+" "+humanBytes(m.available())+" free")
+			meter = meterBar(used, 10, fill) + " "
+			parts = append(parts, fmt.Sprintf("%s free of %s", humanBytes(m.available()), humanBytes(m.report.Space.Total)))
 		}
 		if !m.report.Started.IsZero() {
 			label := "scanned " + ago(m.report.Started, now)
@@ -155,6 +157,9 @@ func (m *tuiModel) titleBar() string {
 			parts = append(parts, mutedStyle.Render(label))
 		}
 		right = strings.Join(parts, mutedStyle.Render("  ·  "))
+		if ansi.StringWidth(left+meter+right)+3 <= m.width {
+			right = meter + right
+		}
 	}
 	if room := m.width - 1 - ansi.StringWidth(left) - ansi.StringWidth(right) - 4; room >= 12 && m.tab != overviewTab {
 		root := m.root

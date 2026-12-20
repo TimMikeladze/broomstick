@@ -104,6 +104,22 @@ func TestTUITabOrderMatchesShortcuts(t *testing.T) {
 	}
 }
 
+func TestTitleBarCapacity(t *testing.T) {
+	m := newTUI(context.Background(), "/example", "", t.TempDir())
+	m.report = &scanReport{
+		Started: time.Now().Add(-15 * time.Minute),
+		Space:   space{Available: 159_850_000_000, Total: 994_610_000_000},
+	}
+	for _, width := range []int{72, 80, 120} {
+		m.width = width
+		line := ansi.Strip(m.titleBar())
+		if !strings.Contains(line, "159.85 GB free of 994.61 GB") || ansi.StringWidth(line) >= width ||
+			(width < 110 && !strings.HasSuffix(line, "minutes ago")) {
+			t.Errorf("title at %d columns: %q", width, line)
+		}
+	}
+}
+
 func TestTUIOverviewAndFind(t *testing.T) {
 	m := newTUI(context.Background(), "/example", "", t.TempDir())
 	archive := item{Path: "/example/downloads/Atlas archive.dmg", Category: "Disk images"}
