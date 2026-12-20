@@ -18,7 +18,7 @@ The [Homebrew tap](https://github.com/TimMikeladze/homebrew-broomstick) keeps th
            dir="$out/$mac_arch"
            mkdir "$dir"
            env GOOS=darwin GOARCH="$go_arch" CGO_ENABLED=1 CC="clang -arch $mac_arch" \
-               MACOSX_DEPLOYMENT_TARGET=13.0 go build -trimpath -ldflags="-s -w" -o "$dir/broomstick" .
+               MACOSX_DEPLOYMENT_TARGET=13.0 go build -trimpath -ldflags="-s -w -X main.version=$tag" -o "$dir/broomstick" .
            codesign --force --sign - "$dir/broomstick"
            codesign --verify --strict "$dir/broomstick"
            cp LICENSE "$dir/"
@@ -30,7 +30,7 @@ The [Homebrew tap](https://github.com/TimMikeladze/homebrew-broomstick) keeps th
    )
    ```
 
-   Each archive holds the binary and `LICENSE`. Homebrew installs `LICENSE` into the keg on its own. Run `--help` and a scan of a small directory with both binaries before publishing. The Intel binary runs under Rosetta on Apple silicon.
+   Each archive holds the binary and `LICENSE`. Homebrew installs `LICENSE` into the keg on its own. Run `version`, `--help` and a scan of a small directory with both binaries before publishing. `version` must print the tag; `dev` means the `-ldflags` were dropped and the [update check](update-check.md) is off. The Intel binary runs under Rosetta on Apple silicon.
 
 2. Publish the two archives and their checksum file.
 

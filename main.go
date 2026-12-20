@@ -28,6 +28,7 @@ const usage = `Usage: broomstick [command] [options]
   delete     Preview one path and optionally remove it permanently
   queue      Review or change the list of paths queued for cleanup
   skill      Print the bundled Claude Code and Codex skill
+  version    Print the version and check for a newer release
 
 Run broomstick skill install to add the skill to Claude Code and Codex.
 In a new session, ask "Use Broomstick to find space I can free."
@@ -63,6 +64,8 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) error {
 		case "help", "-h", "--help":
 			fmt.Fprint(out, usage)
 			return nil
+		case "version", "--version", "-v":
+			return runVersion(ctx, out)
 		case "tui":
 			return runTUI(ctx, args[1:], out, stderr)
 		case "scan":

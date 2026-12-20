@@ -135,6 +135,8 @@ type tuiModel struct {
 	// cubeColor is set on a 256-color terminal, so treemap shades are
 	// picked from the colors it can show.
 	cubeColor bool
+	// update is a newer release tag, shown in the title bar.
+	update string
 }
 
 type tuiLoaded struct {
@@ -170,6 +172,7 @@ type tuiHistoryLoaded struct {
 	growth    tuiGrowth
 }
 type tuiTick time.Time
+type tuiUpdate string
 
 func newTUI(ctx context.Context, root, from, history string) *tuiModel {
 	return &tuiModel{
@@ -230,7 +233,14 @@ func interactive(out io.Writer) bool {
 }
 
 func (m *tuiModel) Init() tea.Cmd {
-	return tea.Batch(tickTUI(logoFrameTime), tea.RequestBackgroundColor, m.openReport)
+	return tea.Batch(tickTUI(logoFrameTime), tea.RequestBackgroundColor, m.openReport, m.checkUpdate)
+}
+
+func (m *tuiModel) checkUpdate() tea.Msg {
+	if !updateChecksEnabled() || m.history == "" {
+		return nil
+	}
+	return tuiUpdate(latestRelease(m.ctx, m.history, time.Now()))
 }
 
 // openReport loads --from or the latest saved scan for the root. A saved scan
@@ -324,6 +334,10 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.BackgroundColorMsg:
 		applyTheme(msg.IsDark())
+	case tuiUpdate:
+		if newerVersion(string(msg), version) {
+			m.update = string(msg)
+		}
 	case tuiTick:
 		m.syncQueue()
 		// Toasts last six seconds once the screen is idle.

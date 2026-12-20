@@ -161,7 +161,16 @@ func (m *tuiModel) titleBar() string {
 			right = meter + right
 		}
 	}
-	if room := m.width - 1 - ansi.StringWidth(left) - ansi.StringWidth(right) - 4; room >= 12 && m.tab != overviewTab {
+	if m.update != "" {
+		room := m.width - 1 - ansi.StringWidth(left) - ansi.StringWidth(right) - 4
+		for _, note := range []string{m.update + " available · " + upgradeCommand, m.update + " available"} {
+			if ansi.StringWidth(note) <= room {
+				left += "  " + warnStyle.Render(note)
+				break
+			}
+		}
+	}
+	if room := m.width - 1 - ansi.StringWidth(left) - ansi.StringWidth(right) - 4; room >= 12 && m.tab != overviewTab && m.update == "" {
 		root := m.root
 		if m.report != nil {
 			root = shortPath(m.root, m.report.Home)

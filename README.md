@@ -69,6 +69,7 @@ broomstick agent --root .   # Print a read-only JSON report
 broomstick agent            # Use the latest saved scan
 broomstick queue            # List queued paths
 broomstick delete PATH      # Preview deletion of one path
+broomstick version          # Print the version and check for a newer release
 broomstick --help           # List all commands
 ```
 
@@ -87,6 +88,14 @@ go build -o broomstick .
 ```
 
 See [Releasing](docs/releasing.md) to update the Homebrew package.
+
+## Update
+
+```sh
+brew upgrade broomstick
+```
+
+Once a day, Broomstick asks GitHub for the latest release and shows `v0.4.13 available · brew upgrade broomstick` in the header when there's a newer one. `broomstick version` checks right away. Set `BROOMSTICK_NO_UPDATE_CHECK=1` to turn the check off. Builds from source report `dev` and never check. See [Update check](docs/update-check.md) for the request it sends.
 
 ## Uninstall
 
