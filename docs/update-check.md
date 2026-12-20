@@ -21,4 +21,4 @@ Broomstick tells you when a newer release is out, so people who never open GitHu
 
 ## Status
 
-Done: spec, code, tests, docs. Ships with the next release, because only stamped binaries check.
+Done: spec, code, tests, docs. Shipped in v0.4.13; earlier builds have no version and never check.
