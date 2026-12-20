@@ -1,6 +1,6 @@
 # Release Broomstick
 
-The shared Homebrew tap keeps the Broomstick formula in `Formula/broomstick.rb`. Its URLs point to this repository's release archives for macOS 13 or newer. The tap migration in this repository points Homebrew at the shared tap. [Homebrew tap](https://github.com/TimMikeladze/homebrew-tap)
+The [Homebrew tap](https://github.com/TimMikeladze/homebrew-broomstick) keeps the Broomstick formula in `Formula/broomstick.rb`. Its URLs point to this repository's release archives for macOS 13 or newer.
 
 1. Check out the commit to release on macOS with Go and Xcode or the Command Line Tools. Set `tag` to the new release tag and run this from a clean checkout.
 
@@ -42,12 +42,12 @@ The shared Homebrew tap keeps the Broomstick formula in `Formula/broomstick.rb`.
 
    Set `notes` to the path to the release notes. The commit must already be on GitHub.
 
-3. Update both URLs and checksums in `TimMikeladze/homebrew-tap`, then push the formula change. Verify the published tap.
+3. Update both URLs and checksums in `TimMikeladze/homebrew-broomstick`, then push the formula change. Verify the published tap.
 
    ```sh
    brew update
-   brew install timmikeladze/tap/broomstick
-   brew test timmikeladze/tap/broomstick
+   brew install timmikeladze/broomstick/broomstick
+   brew test timmikeladze/broomstick/broomstick
    ```
 
-   For an existing install, use `brew upgrade timmikeladze/tap/broomstick` before running the test.
+   For an existing install, use `brew upgrade timmikeladze/broomstick/broomstick` before running the test.

@@ -9,7 +9,7 @@ allowed-tools: Bash(broomstick agent *) Bash(broomstick queue *) Bash(jq *) Bash
 Broomstick is a macOS disk usage tool. If `broomstick` isn't on PATH, install it:
 
 ```sh
-brew install timmikeladze/tap/broomstick
+brew install timmikeladze/broomstick/broomstick
 ```
 
 Stay within the scope the user requested. For a single project or folder, use `--root DIR` on that folder. For a report-only request, skip the Queue step. Never run deletion commands.

@@ -7,7 +7,7 @@ The [Broomstick skill](../skills/broomstick/SKILL.md) asks your agent to check w
 If you already have Broomstick, run just the second command.
 
 ```sh
-brew install timmikeladze/tap/broomstick
+brew install timmikeladze/broomstick/broomstick
 broomstick skill install
 ```
 
